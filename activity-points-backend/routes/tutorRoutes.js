@@ -150,8 +150,7 @@ router.post('/login', async (req, res) => {
 
     const token = jwt.sign(
       { id: tutor._id, role: 'tutor' },
-      process.env.JWT_SECRET,
-      { expiresIn: '7d' }
+      process.env.JWT_SECRET
     );
 
     logActivity({

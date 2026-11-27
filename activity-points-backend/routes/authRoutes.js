@@ -19,7 +19,7 @@ router.post('/login', async (req, res) => {
     const isMatch = await bcrypt.compare(password, student.password);
     if (!isMatch) return res.status(400).json({ error: 'Invalid password' });
 
-    const token = jwt.sign({ id: student._id }, process.env.JWT_SECRET, { expiresIn: '7d' });
+    const token = jwt.sign({ id: student._id }, process.env.JWT_SECRET);
 
     logActivity({
       req,
