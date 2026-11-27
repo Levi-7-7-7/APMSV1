@@ -19,6 +19,7 @@ import ProfileCompletionRing from '../components/ProfileCompletionRing';
 import UploadCSV from './UploadCSV';
 import PendingCertificates from './PendingCertificates';
 import ApprovedCertificates from './ApprovedCertificates';
+import ConfirmDialog from '../components/ConfirmDialog';
 import '../css/TutorDashboard.css';
 
 // The four swipeable tabs, mounted directly (side by side, in a
@@ -121,6 +122,8 @@ const TutorDashboard = () => {
     : undefined;
 
   const [menuOpen, setMenuOpen] = useState(false);
+  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
   const [avatarEnlarged, setAvatarEnlarged] = useState(false);
 
   // Pages cache their fetched data (see src/utils/pageDataCache.js) instead
@@ -312,7 +315,7 @@ const TutorDashboard = () => {
   }, [refreshToken]);
 
   // Logout handler
-  const handleLogout = async () => {
+  const performLogout = async () => {
     // Clear the server-side FCM token and this browser's Firebase token
     // before removing the JWT, so this device receives no pushes after
     // logout. A later login registers a fresh token again.
@@ -322,6 +325,19 @@ const TutorDashboard = () => {
     localStorage.removeItem('tutorFirstTimePasswordSet');
     clearAllOfflineCaches();
     navigate('/'); // redirect to login
+  };
+
+  // Logout button -> open the in-app confirmation dialog (no browser popup)
+  const handleLogout = () => setLogoutConfirmOpen(true);
+
+  const confirmLogout = async () => {
+    setLoggingOut(true);
+    try {
+      await performLogout();
+    } finally {
+      setLoggingOut(false);
+      setLogoutConfirmOpen(false);
+    }
   };
 
   // Avatar initials (fallback when no photo is set)
@@ -459,6 +475,19 @@ const TutorDashboard = () => {
           )}
         </div>
       </header>
+
+      <ConfirmDialog
+        open={logoutConfirmOpen}
+        title="Log out?"
+        message="You'll need to sign in again to access your account."
+        confirmLabel="Log out"
+        cancelLabel="Cancel"
+        variant="danger"
+        icon={<LogOut size={24} />}
+        loading={loggingOut}
+        onConfirm={confirmLogout}
+        onCancel={() => setLogoutConfirmOpen(false)}
+      />
 
       {/* Nested tutor pages — a fixed pane between the top bar and bottom
           nav. The banners sit above the swipeable area (shown once, not

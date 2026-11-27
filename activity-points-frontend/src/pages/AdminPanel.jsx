@@ -18,6 +18,7 @@ import { getAdminTicketUnreadCount, getAdminTicketNotifications } from "../utils
 import { listenForForegroundMessages, syncPushToken, unregisterPushNotifications, showForegroundNotification } from "../utils/pushNotifications";
 import { clearAllOfflineCaches } from "../utils/pageDataCache";
 import { noImgCallout } from "../utils/noImgCallout";
+import ConfirmDialog from "../components/ConfirmDialog";
 import "../css/AdminPanel.css";
 
 // Small circular avatar used throughout the panel (admin/tutor/student
@@ -71,7 +72,9 @@ const ACTIONS_BY_ACTOR = {
 export default function AdminPanel() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const handleLogout = async () => {
+  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
+  const performLogout = async () => {
     // Clear the server-side FCM token and this browser's Firebase token
     // before removing the JWT, so this device receives no pushes after
     // logout. A later login registers a fresh token again.
@@ -80,6 +83,19 @@ export default function AdminPanel() {
     localStorage.removeItem("adminEmail");
     clearAllOfflineCaches();
     navigate("/");
+  };
+
+  // Logout button -> open the in-app confirmation dialog (no browser popup)
+  const handleLogout = () => setLogoutConfirmOpen(true);
+
+  const confirmLogout = async () => {
+    setLoggingOut(true);
+    try {
+      await performLogout();
+    } finally {
+      setLoggingOut(false);
+      setLogoutConfirmOpen(false);
+    }
   };
 
   // Admin identity for the top bar (email stored at login time)
@@ -570,7 +586,7 @@ export default function AdminPanel() {
       await adminAxios.delete(`/admin/auth/admins/${id}`);
       setAdmins(p => p.filter(a => a._id !== id));
       flash("Admin deleted");
-      if (isSelf) handleLogout();
+      if (isSelf) performLogout();
     } catch (err) { flash(err.response?.data?.error || "Failed to delete admin", "error"); }
   };
 
@@ -1045,6 +1061,19 @@ export default function AdminPanel() {
           )}
         </div>
       </header>
+
+      <ConfirmDialog
+        open={logoutConfirmOpen}
+        title="Log out?"
+        message="You'll need to sign in again to access your account."
+        confirmLabel="Log out"
+        cancelLabel="Cancel"
+        variant="danger"
+        icon={<LogOut size={24} />}
+        loading={loggingOut}
+        onConfirm={confirmLogout}
+        onCancel={() => setLogoutConfirmOpen(false)}
+      />
 
       {/* ── Nav: left sidebar on desktop/tablet only. On mobile, navigation
           happens entirely through the dashboard cards + back button below —

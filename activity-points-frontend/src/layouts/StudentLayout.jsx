@@ -18,6 +18,7 @@ import Dashboard from '../pages/Dashboard';
 import CertificateUploadScreen from '../pages/UploadCertificates';
 import CertificatesPage from '../pages/CertificatesPage';
 import { noImgCallout } from '../utils/noImgCallout';
+import ConfirmDialog from '../components/ConfirmDialog';
 import '../css/StudentDashboard.css';
 
 // The three swipeable tabs, mounted directly (side by side, in a horizontal
@@ -134,6 +135,8 @@ const StudentLayout = () => {
   });
 
   const [menuOpen, setMenuOpen] = useState(false);
+  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
   const [avatarEnlarged, setAvatarEnlarged] = useState(false);
   const [scrolled, setScrolled] = useState(false);
 
@@ -284,7 +287,7 @@ const StudentLayout = () => {
     return () => document.removeEventListener('keydown', onKey);
   }, [avatarEnlarged]);
 
-  const handleLogout = async () => {
+  const performLogout = async () => {
     // Clear the server-side FCM token and this browser's Firebase token
     // before removing the JWT, so this device receives no pushes after
     // logout. A later login registers a fresh token again.
@@ -295,6 +298,19 @@ const StudentLayout = () => {
     localStorage.removeItem('firstTimePasswordSet');
     clearAllOfflineCaches();
     navigate('/');
+  };
+
+  // Logout button -> open the in-app confirmation dialog (no browser popup)
+  const handleLogout = () => setLogoutConfirmOpen(true);
+
+  const confirmLogout = async () => {
+    setLoggingOut(true);
+    try {
+      await performLogout();
+    } finally {
+      setLoggingOut(false);
+      setLogoutConfirmOpen(false);
+    }
   };
 
   const avatarInitials = userName
@@ -398,6 +414,19 @@ const StudentLayout = () => {
           )}
         </div>
       </header>
+
+      <ConfirmDialog
+        open={logoutConfirmOpen}
+        title="Log out?"
+        message="You'll need to sign in again to access your account."
+        confirmLabel="Log out"
+        cancelLabel="Cancel"
+        variant="danger"
+        icon={<LogOut size={24} />}
+        loading={loggingOut}
+        onConfirm={confirmLogout}
+        onCancel={() => setLogoutConfirmOpen(false)}
+      />
 
       {/* Nested student pages — a fixed pane between the top bar and bottom
           nav. The banners sit above the swipeable area (shown once, not
