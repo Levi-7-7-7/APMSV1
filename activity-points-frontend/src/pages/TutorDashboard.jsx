@@ -311,19 +311,17 @@ const TutorDashboard = () => {
     };
   }, [refreshToken]);
 
-  // Logout handler with confirmation
+  // Logout handler
   const handleLogout = async () => {
-    if (window.confirm('Are you sure you want to logout?')) {
-      // Clear the server-side FCM token and this browser's Firebase token
-      // before removing the JWT, so this device receives no pushes after
-      // logout. A later login registers a fresh token again.
-      await unregisterPushNotifications('tutor');
-      localStorage.removeItem('tutorToken');
-      localStorage.removeItem('tutorName');
-      localStorage.removeItem('tutorFirstTimePasswordSet');
-      clearAllOfflineCaches();
-      navigate('/'); // redirect to login
-    }
+    // Clear the server-side FCM token and this browser's Firebase token
+    // before removing the JWT, so this device receives no pushes after
+    // logout. A later login registers a fresh token again.
+    await unregisterPushNotifications('tutor');
+    localStorage.removeItem('tutorToken');
+    localStorage.removeItem('tutorName');
+    localStorage.removeItem('tutorFirstTimePasswordSet');
+    clearAllOfflineCaches();
+    navigate('/'); // redirect to login
   };
 
   // Avatar initials (fallback when no photo is set)

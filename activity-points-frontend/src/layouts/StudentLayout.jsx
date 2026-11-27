@@ -285,18 +285,16 @@ const StudentLayout = () => {
   }, [avatarEnlarged]);
 
   const handleLogout = async () => {
-    if (window.confirm('Are you sure you want to logout?')) {
-      // Clear the server-side FCM token and this browser's Firebase token
-      // before removing the JWT, so this device receives no pushes after
-      // logout. A later login registers a fresh token again.
-      await unregisterPushNotifications('student');
-      localStorage.removeItem('token');
-      localStorage.removeItem('userData');
-      localStorage.removeItem('userName');
-      localStorage.removeItem('firstTimePasswordSet');
-      clearAllOfflineCaches();
-      navigate('/');
-    }
+    // Clear the server-side FCM token and this browser's Firebase token
+    // before removing the JWT, so this device receives no pushes after
+    // logout. A later login registers a fresh token again.
+    await unregisterPushNotifications('student');
+    localStorage.removeItem('token');
+    localStorage.removeItem('userData');
+    localStorage.removeItem('userName');
+    localStorage.removeItem('firstTimePasswordSet');
+    clearAllOfflineCaches();
+    navigate('/');
   };
 
   const avatarInitials = userName

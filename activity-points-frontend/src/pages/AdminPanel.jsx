@@ -72,16 +72,14 @@ export default function AdminPanel() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const handleLogout = async () => {
-    if (window.confirm("Are you sure you want to logout?")) {
-      // Clear the server-side FCM token and this browser's Firebase token
-      // before removing the JWT, so this device receives no pushes after
-      // logout. A later login registers a fresh token again.
-      await unregisterPushNotifications('admin');
-      localStorage.removeItem("adminToken");
-      localStorage.removeItem("adminEmail");
-      clearAllOfflineCaches();
-      navigate("/");
-    }
+    // Clear the server-side FCM token and this browser's Firebase token
+    // before removing the JWT, so this device receives no pushes after
+    // logout. A later login registers a fresh token again.
+    await unregisterPushNotifications('admin');
+    localStorage.removeItem("adminToken");
+    localStorage.removeItem("adminEmail");
+    clearAllOfflineCaches();
+    navigate("/");
   };
 
   // Admin identity for the top bar (email stored at login time)
