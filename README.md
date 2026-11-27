@@ -1,1886 +1,531 @@
-# APMS Activity Points Management System (APMS)
+# APMS: Activity Points Management System
 
-A full-stack web application for managing student activity points, certificates, tutors, administrators, batches, branches, support tickets, notifications, profile photos, and related academic activity records.
+A full-stack web application for MTI that tracks student **activity points** under the SBTE Kerala rules. Students upload certificates, tutors verify and award points, and admins manage the whole system.
 
-> **This README describes the project as it exists in this ZIP.**
-> It was prepared by reviewing the project structure, backend routes/models/controllers/utilities, frontend routes/pages/components/contexts/hooks/utilities, package manifests, service workers, environment templates, and migration/seed scripts.
+This README covers the **web application** in this repository: a React (Vite) frontend and a Node.js/Express/MongoDB backend.
 
 ---
 
-## 1. Project Overview
+## Table of contents
 
-APMS is split into two main applications:
+1. [How the system works](#1-how-the-system-works)
+2. [Who can do what](#2-who-can-do-what)
+3. [Tech stack](#3-tech-stack)
+4. [Project structure](#4-project-structure)
+5. [Before you start: accounts you need](#5-before-you-start-accounts-you-need)
+6. [Setup from the ZIP](#6-setup-from-the-zip)
+7. [First-time system setup (do this once)](#7-first-time-system-setup-do-this-once)
+8. [User guide: Admin](#8-user-guide-admin)
+9. [User guide: Tutor, HOD and Principal](#9-user-guide-tutor-hod-and-principal)
+10. [User guide: Student](#10-user-guide-student)
+11. [Points rules](#11-points-rules)
+12. [CSV file formats](#12-csv-file-formats)
+13. [Login, passwords and sessions](#13-login-passwords-and-sessions)
+14. [Notifications, offline use and PWA](#14-notifications-offline-use-and-pwa)
+15. [Deployment](#15-deployment)
+16. [Security checklist](#16-security-checklist)
+17. [Troubleshooting](#17-troubleshooting)
+18. [API overview](#18-api-overview)
 
-```text
+---
+
+## 1. How the system works
+
+```
+ ADMIN                         TUTOR                          STUDENT
+   |                             |                              |
+   | creates batches,            |                              |
+   | branches, categories        |                              |
+   | creates tutor accounts ---> |                              |
+   |                             | adds students (one by one    |
+   |                             | or by CSV) ----------------> | receives welcome email
+   |                             |                              | with register no. + password
+   |                             |                              |
+   |                             |                              | logs in, uploads certificate
+   |                             | <--- certificate appears --- | (status: pending)
+   |                             |                              |
+   |                             | approves / rejects /         |
+   |                             | reassigns category --------> | gets a push notification;
+   |                             |                              | points update automatically
+   |                             |                              |
+   | <------ ticket forwarded -- | <--- raises support ticket - |
+   | resolves tickets,           |                              |
+   | views activity log          |                              |
+```
+
+**In short:**
+
+1. An **admin** sets up the college data (batches, branches, activity categories) and creates tutor accounts.
+2. A **tutor** adds the students of their class. Each student gets a random password by email.
+3. A **student** logs in and uploads certificates (image or PDF) for activities.
+4. The **tutor** reviews each certificate and approves it (awarding points), rejects it, or moves it to the correct category.
+5. The system **recalculates the student's total** using the SBTE Kerala caps (see [Points rules](#11-points-rules)).
+6. Anyone can raise a **support ticket**. Student tickets go to the tutor, and the tutor can forward them to the admin.
+
+---
+
+## 2. Who can do what
+
+| Capability | Student | Tutor | HOD | Principal | Admin |
+|---|:--:|:--:|:--:|:--:|:--:|
+| Log in with | Register no. + password | Email + password | Email + password | Email + password | Email + password |
+| Upload / cancel / re-upload own certificates | Yes | | | | |
+| See own points and progress | Yes | | | | |
+| View students in scope | | Own batch + branch | Whole branch | Whole college | All |
+| Add students (single / CSV) | | Yes | View only | View only | Yes |
+| Delete students | | Yes (own class) | No | No | Yes |
+| Approve / reject / reassign / revert certificates | | Yes (own class) | View only | View only | |
+| Raise support tickets | Yes | Yes (to admin) | | | |
+| Resolve / forward tickets | | Yes | | | Yes |
+| Manage batches, branches, categories | | | | | Yes |
+| Create tutor / HOD / principal accounts | | | | | Yes |
+| Create other admins | | | | | Yes |
+| View and export activity log | | | | | Yes |
+| Profile photo, theme (Light / Dark / Teal) | Yes | Yes | Yes | Yes | Yes |
+
+**Tutor-side account types** (all log in through the same screen under "Tutor"):
+
+| Role | Batch | Branch | Access |
+|---|---|---|---|
+| `tutor` | required | required | One class (one batch in one branch). Can modify records. |
+| `hod` | must be blank | required | Every batch of one branch. **View-only.** |
+| `principal` | must be blank | must be blank | Whole college. **View-only.** |
+
+The backend rejects any other combination, so an account can never end up half-configured.
+
+---
+
+## 3. Tech stack
+
+**Backend** (`activity-points-backend`)
+- Node.js 20 or newer (22 recommended), Express 5, MongoDB with Mongoose
+- JWT authentication, bcryptjs password hashing
+- Multer (uploads), csv-parser (CSV import)
+- ImageKit (certificate and photo storage)
+- Firebase Admin (push notifications)
+- Brevo / Sendinblue (emails)
+- Helmet, CORS, express-rate-limit, Morgan
+
+**Frontend** (`activity-points-frontend`)
+- React 19, Vite, React Router 6, Axios
+- Firebase Web SDK (push), Material UI, Framer Motion, Lucide icons
+- ExcelJS / XLSX, jsPDF + AutoTable, html2canvas (exports)
+- Installable PWA with offline caching
+
+---
+
+## 4. Project structure
+
+```
 APMSV1-main/
-├── activity-points-backend/     # Node.js + Express + MongoDB API
-├── activity-points-frontend/    # React + Vite web application
-├── package.json                 # Root package file (currently empty)
-└── README.md                    # This document
-```
-
-### Main user roles
-
-- **Student**
-  - Logs in
-  - Sets/resets password
-  - Selects batch, branch, and lateral-entry status during OTP setup
-  - Uploads, views, reuploads, and deletes certificates
-  - Tracks activity points and certificate progress
-  - Manages profile photo
-  - Raises support tickets
-  - Receives notifications
-  - Changes appearance/theme
-  - Uses the PWA/offline capabilities
-
-- **Tutor**
-  - Logs in
-  - Has a role scope: `tutor`, `hod`, or `principal`
-  - Views/manages students in the permitted scope
-  - Adds students individually or through CSV
-  - Views pending/approved certificates
-  - Approves/rejects/reassigns/reverts certificates
-  - Manages profile photo
-  - Handles student support tickets
-  - Raises tutor-to-admin tickets
-  - Receives notifications
-  - Changes appearance/theme
-
-- **Admin**
-  - Logs in through the common login entry point
-  - Manages students, tutors, batches, branches, categories/subcategories/levels
-  - Assigns tutors
-  - Uploads tutor CSV data
-  - Manages administrator accounts
-  - Views/export activity logs
-  - Handles support tickets
-  - Manages profile photo
-  - Receives notifications
-  - Uses admin authentication and password-reset flows
-
----
-
-# 2. Technology Stack
-
-## Backend
-
-- Node.js
-- Express 5
-- MongoDB
-- Mongoose
-- JWT authentication
-- bcryptjs password hashing
-- Multer file handling
-- ImageKit for uploaded media
-- Firebase Admin SDK for push notifications
-- Brevo/Sendinblue SDK for email
-- Helmet
-- CORS
-- Morgan
-- Express rate limiting
-- CSV parser
-- Google APIs
-
-Defined in:
-
-```text
-activity-points-backend/package.json
-```
-
-## Frontend
-
-- React 19
-- Vite
-- React Router 6
-- Axios
-- Firebase Web SDK
-- Material UI
-- Emotion
-- Framer Motion
-- Lucide React icons
-- ExcelJS / XLSX
-- jsPDF / jsPDF-AutoTable
-- html2canvas
-
-Defined in:
-
-```text
-activity-points-frontend/package.json
+├── activity-points-backend/
+│   ├── index.js                 # Express app entry point
+│   ├── config/db.js             # MongoDB connection (uses MONGO_URI)
+│   ├── models/                  # Student, Tutor, Admin, Batch, Branch,
+│   │                            # Category, Certificate, Ticket, ActivityLog
+│   ├── routes/                  # API routes (see section 18)
+│   ├── controllers/             # auth, upload, certificate logic
+│   ├── middleware/              # auth.js (student), tutorAuth.js, adminAuth.js
+│   ├── utils/                   # calcPoints.js, tutorRoleRules.js, emails,
+│   │                            # ImageKit, FCM push, activity log
+│   ├── createAdmin.js           # break-glass script to create an admin
+│   ├── seedCategories.js        # loads the SBTE Kerala points table
+│   ├── seedData.js              # sample batches/branches (optional)
+│   ├── scripts/                 # one-off data migration scripts
+│   └── .env.example
+└── activity-points-frontend/
+    ├── src/
+    │   ├── App.jsx              # all routes
+    │   ├── pages/               # Login, Dashboard, AdminPanel, TutorDashboard...
+    │   ├── layouts/StudentLayout.jsx
+    │   ├── components/          # route guards, ConfirmDialog, modals...
+    │   ├── context/             # Auth and Theme providers
+    │   └── css/                 # theme.css holds the shared design tokens
+    ├── public/                  # service worker, icons, manifest, _redirects
+    └── .env.example
 ```
 
 ---
 
-# 3. Development Setup
+## 5. Before you start: accounts you need
 
-## Backend
+The app depends on four free-tier services. Create these first and keep the keys handy.
+
+| Service | Used for | What you need from it |
+|---|---|---|
+| **MongoDB Atlas** | Database | A connection string (`MONGO_URI`). Under *Network Access* allow your IP (and `0.0.0.0/0` when hosting on Render). |
+| **ImageKit** | Storing certificates and profile photos | Public key, private key, URL endpoint |
+| **Brevo** (Sendinblue) | Welcome emails and password-reset OTPs | An API key and a **verified sender email** |
+| **Firebase** | Push notifications | A service-account JSON (backend) and a Web App config plus VAPID key (frontend), both from the **same Firebase project** |
+
+Also install **Node.js 20+** and **Git** on your computer.
+
+---
+
+## 6. Setup from the ZIP
+
+### Step 1: Unzip
+
+```bash
+unzip APMSV1-main.zip
+cd APMSV1-main
+```
+
+### Step 2: Backend
 
 ```bash
 cd activity-points-backend
 npm install
-npm run dev
+cp .env.example .env        # on Windows: copy .env.example .env
 ```
 
-Production-style start:
+Open `.env` and fill it in:
+
+```env
+PORT=5000
+MONGO_URI=mongodb+srv://<user>:<password>@<cluster>/<dbname>
+JWT_SECRET=<a long random string, 32+ characters>
+FRONTEND_URL=http://localhost:5173
+
+BREVO_API_KEY=<your brevo key>
+FROM_EMAIL=<verified sender email>
+FROM_NAME=Activity Points System
+
+IMAGEKIT_PUBLIC_KEY=<...>
+IMAGEKIT_PRIVATE_KEY=<...>
+IMAGEKIT_URL_ENDPOINT=https://ik.imagekit.io/<your_id>
+
+# The ENTIRE Firebase service-account JSON pasted as ONE line
+FIREBASE_SERVICE_ACCOUNT_JSON={"type":"service_account", ...}
+```
+
+> Generate a strong secret with: `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"`
+
+Start the backend:
 
 ```bash
-npm start
+npm run dev      # development (auto-restart)
+# or
+npm start        # production style
 ```
 
-Backend default port:
+You should see:
 
-```text
-5000
+```
+[FCM] Firebase Admin initialised OK.
+Server running on port 5000
+✅ MongoDB Connected
 ```
 
-## Frontend
+Open `http://localhost:5000` and you should see `{"message":"Activity Points API is running"}`.
+
+### Step 3: Frontend
+
+In a second terminal:
 
 ```bash
 cd activity-points-frontend
 npm install
-npm run dev
+cp .env.example .env
 ```
 
-Build:
-
-```bash
-npm run build
-```
-
-Preview production build:
-
-```bash
-npm run preview
-```
-
-Lint:
-
-```bash
-npm run lint
-```
-
-The frontend normally runs on Vite's development server, typically:
-
-```text
-http://localhost:5173
-```
-
----
-
-# 4. Environment Variables
-
-## Backend
-
-Copy:
-
-```text
-activity-points-backend/.env.example
-```
-
-to:
-
-```text
-activity-points-backend/.env
-```
-
-Important variables:
-
-```env
-PORT=5000
-MONGO_URI=...
-JWT_SECRET=...
-JWT_EXPIRES_IN=7d
-FRONTEND_URL=http://localhost:5173
-
-BREVO_API_KEY=...
-FROM_EMAIL=...
-FROM_NAME=Activity Points System
-
-IMAGEKIT_PUBLIC_KEY=...
-IMAGEKIT_PRIVATE_KEY=...
-IMAGEKIT_URL_ENDPOINT=...
-
-FIREBASE_SERVICE_ACCOUNT_JSON=...
-```
-
-### Firebase requirement
-
-The backend Firebase service account and frontend Firebase Web configuration must belong to the **same Firebase project**.
-
-The Firebase service account JSON is used server-side and must remain secret.
-
----
-
-## Frontend
-
-Copy:
-
-```text
-activity-points-frontend/.env.example
-```
-
-to:
-
-```text
-activity-points-frontend/.env
-```
-
-Variables:
+Fill in `.env`:
 
 ```env
 VITE_API_URL=http://localhost:5000/api
 
-VITE_FIREBASE_API_KEY=...
-VITE_FIREBASE_AUTH_DOMAIN=...
-VITE_FIREBASE_PROJECT_ID=...
-VITE_FIREBASE_STORAGE_BUCKET=...
-VITE_FIREBASE_MESSAGING_SENDER_ID=...
-VITE_FIREBASE_APP_ID=...
-VITE_FIREBASE_VAPID_KEY=...
+VITE_FIREBASE_API_KEY=
+VITE_FIREBASE_AUTH_DOMAIN=
+VITE_FIREBASE_PROJECT_ID=
+VITE_FIREBASE_STORAGE_BUCKET=
+VITE_FIREBASE_MESSAGING_SENDER_ID=
+VITE_FIREBASE_APP_ID=
+VITE_FIREBASE_VAPID_KEY=
 ```
 
-The VAPID key is a public Web Push key and is intentionally usable by the browser.
+Where to find the Firebase values:
+- **Web App config:** Firebase Console, then Project Settings, then General, then *Your apps*, then the Web app (`</>`).
+- **VAPID key:** Project Settings, then Cloud Messaging, then *Web configuration*, then *Generate key pair*. It is public and safe to ship to the browser.
 
----
+Start the frontend:
 
-# 5. Authentication
-
-There are separate authentication tokens for the three roles:
-
-```text
-Student  -> localStorage: token
-Tutor    -> localStorage: tutorToken
-Admin    -> localStorage: adminToken
+```bash
+npm run dev
 ```
 
-The role is stored as:
+Open **http://localhost:5173**.
 
-```text
-localStorage: role
-```
+Other frontend commands: `npm run build` (production build), `npm run preview` (test the build), `npm run lint`.
 
-Authentication protection is implemented by:
-
-```text
-src/components/PrivateRoute.jsx
-src/components/TutorPrivateRoute.jsx
-src/components/AdminPrivateRoute.jsx
-```
-
-The backend has corresponding middleware:
-
-```text
-middleware/auth.js
-middleware/tutorAuth.js
-middleware/adminAuth.js
-```
-
-Passwords are hashed with bcryptjs.
-
-JWT is used for authenticated API requests.
+> If you skip the Firebase values, the app still works. Only push notifications are disabled.
 
 ---
 
-# 6. Frontend Routes
+## 7. First-time system setup (do this once)
 
-The main router is:
+Do these in order. Each step depends on the one before it.
 
-```text
-activity-points-frontend/src/App.jsx
+### 7.1 Create the first admin
+
+**Option A: script (recommended).** From `activity-points-backend`:
+
+```bash
+ADMIN_EMAIL=you@college.edu ADMIN_PASSWORD='choose-a-strong-password' node createAdmin.js
 ```
 
-## Public routes
+On Windows PowerShell:
 
-```text
-/
-  Common login page
-
-/forgot-password
-  Student password recovery
-
-/reset-password
-  Student password reset
-
-/tutor/forgot-password
-  Tutor password recovery
-
-/admin/forgot-password
-  Admin password recovery
+```powershell
+$env:ADMIN_EMAIL="you@college.edu"; $env:ADMIN_PASSWORD="choose-a-strong-password"; node createAdmin.js
 ```
 
-## Student routes
+**Option B: API.** `POST /api/admin/auth/register` with `{ "email": "...", "password": "..." }`. This works **without a login only when no admin exists yet**. After that it requires an admin token.
 
-Protected by `PrivateRoute` and `StudentLayout`:
+> **Important:** if you deploy an empty database to a public URL, create the first admin immediately. Until one exists, anyone who finds the endpoint could register themselves as admin.
 
-```text
-/student
-/student/upload-certificate
-/student/certificates
-/student/tickets
-/student/profile
-/student/appearance
+### 7.2 Load the activity categories
+
+The SBTE Kerala points table lives in `seedCategories.js`:
+
+```bash
+node seedCategories.js
 ```
 
-Legacy redirects are also defined for old student URLs.
+> **Warning:** this script runs `Category.deleteMany({})` first, so it **wipes all existing categories** before inserting. Run it only on a fresh database. After that, adjust categories from the Admin panel.
 
-## Tutor routes
+### 7.3 Create batches and branches
 
-Protected by `TutorPrivateRoute`:
+Log in as admin and create these in the Admin panel:
+- **Batches**, for example `2024-2027`
+- **Branches**, for example `Computer Engineering`
 
-```text
-/tutor/dashboard
-/tutor/dashboard/students
-/tutor/dashboard/students/:studentId
-/tutor/dashboard/upload
-/tutor/dashboard/pending
-/tutor/dashboard/approved
-/tutor/dashboard/tickets
-/tutor/dashboard/profile
-/tutor/dashboard/appearance
-```
+Use the Admin panel rather than `seedData.js`. That script contains sample data only and does not load your `.env` file.
 
-## Admin
+### 7.4 Create tutor accounts
 
-```text
-/admin
-```
+In the Admin panel, add tutors one by one or by CSV (see [CSV formats](#12-csv-file-formats)). Remember the role rules: a `tutor` needs a batch and a branch, an `hod` needs only a branch, and a `principal` needs neither.
 
-Protected by `AdminPrivateRoute`.
+### 7.5 Tutors add students, then students log in
+
+Tutors add their students. Each student receives a welcome email with their **register number** and a **random 10-character password**. They can change it any time (see [section 13](#13-login-passwords-and-sessions)).
 
 ---
 
-# 7. Backend API Structure
+## 8. User guide: Admin
 
-The Express application is:
+**Log in:** open the site, choose **Admin**, and enter your email and password.
 
-```text
-activity-points-backend/index.js
-```
+The Admin panel (`/admin`) lets you:
 
-Base API prefix:
+- **Tutors:** create tutor / HOD / principal accounts (single or CSV), reassign their role, batch and branch, and delete them.
+- **Students:** list, create (needs batch and branch), edit and delete students. Deleting a student also removes their certificate files and profile photo from ImageKit.
+- **Batches and branches:** create and delete. Deleting a batch or branch removes only that record. To clear out a passed-out batch, use **delete batch students**: it removes every student in the batch (optionally only one branch), along with their certificates, profile photos and the batch's certificate folder on ImageKit. This cannot be undone.
+- **Categories:** add or edit categories, subcategories and levels, with their fixed points, prize-based points and maximums.
+- **Admins:** create other admin accounts and delete them. If you delete your own account you are logged out.
+- **Tickets:** see tickets forwarded by tutors or raised by tutors, and resolve them.
+- **Activity log:** a read-only history of who did what (logins, student created, certificates approved and so on). You can filter by who acted (student, tutor, admin), by action, by text search and by date range, and export the result to CSV.
+- **Profile and appearance:** profile photo and theme.
 
-```text
-/api
-```
-
-Main route groups:
-
-```text
-/api/auth
-/api/students
-/api/tutors
-/api/meta
-/api/categories
-/api/certificates
-/api/admin/auth
-/api/admin
-/api/tickets
-```
+Logging out shows a confirmation dialog.
 
 ---
 
-# 8. Student API
+## 9. User guide: Tutor, HOD and Principal
 
-File:
+**Log in:** open the site, choose **Tutor**, and enter your email and password.
 
-```text
-routes/studentRoutes.js
-```
+If you see *"Your account isn't fully set up"*, your batch or branch is missing for your role. Ask an admin to fix it.
 
-Endpoints include:
+### Tutor (one class, full access)
 
-```text
-GET    /api/students/dropdown-data
-GET    /api/students/me
-PATCH  /api/students/fcm-token
-PATCH  /api/students/profile-photo
-DELETE /api/students/profile-photo
-GET    /api/students/my-tutor
-GET    /api/students/my-staff
-```
+- **Students tab:** the list of students in your batch and branch, with search by name and register number, sorting, and PDF and Excel export. Open a student to see their certificates and points.
+- **Add student:** enter name, register number, email and whether they are a lateral-entry student. The system creates the account, emails the password, and also shows the password to you once in case the email fails.
+- **Upload CSV:** add many students at once (see [CSV formats](#12-csv-file-formats)). You get a summary with created accounts, emails sent and any failed rows.
+- **Pending certificates:** review each uploaded certificate:
+  - **Approve:** points are calculated from the category, subcategory, level and prize.
+  - **Reject:** the student sees it as rejected and can re-upload the file.
+  - **Reassign:** move it to the correct category or subcategory (for example when a student picked "Others"). Certificates in "Others" must be reassigned before they can be approved.
+  - **Revert to pending:** undo an earlier approval or rejection.
+- **Approved certificates:** history of what you approved.
+- **Tickets:** resolve student tickets, or **forward** them to the admin. You can also raise your own request to the admin.
+- **Delete student:** removes the student and their files (only within your own class).
 
-Student authentication routes are in:
+### HOD and Principal (view-only)
 
-```text
-routes/authRoutes.js
-```
-
-They include:
-
-```text
-POST /api/auth/login
-POST /api/auth/forgot-password
-POST /api/auth/reset-password
-POST /api/auth/change-password
-```
+The same screens, but **read-only**. Any attempt to add, delete, approve or reject returns *"HOD and Principal accounts have view-only access"*. An HOD sees the whole branch and a Principal sees the whole college.
 
 ---
 
-# 9. Certificate System
+## 10. User guide: Student
 
-Certificate routes:
+**Log in:** open the site, keep **Student** selected, and enter your **register number** and password (the one from the welcome email).
 
-```text
-routes/certificateRoutes.js
-```
-
-Current operations:
-
-```text
-POST   /api/certificates/upload
-PUT    /api/certificates/:id/reupload
-GET    /api/certificates/my
-DELETE /api/certificates/:id
-```
-
-Certificates contain:
-
-- Student
-- Category
-- Subcategory
-- Optional level
-- Prize type
-- Event name
-- Date range
-- Uploaded file URL and ImageKit file ID
-- Potential points
-- Awarded points
-- Status
-- Rejection reason
-- "Others" flag
-
-Certificate status:
-
-```text
-pending
-approved
-rejected
-```
-
-Points are calculated through:
-
-```text
-backend/utils/calcPoints.js
-frontend/src/utils/calcPoints.js
-```
+- **Dashboard:** your total points and your progress toward the pass mark (60 points for regular entry, 40 for lateral entry).
+- **Upload certificate:** choose the category and subcategory, then (for competitions) the level and prize type, add the event name and dates, and attach the file.
+  - Allowed files: **image or PDF, up to 5 MB**.
+  - The points you would get are shown before approval, but they are only final after the tutor approves.
+- **My certificates:** see each certificate's status (`pending`, `approved`, `rejected`).
+  - You can **cancel** a certificate while it is pending.
+  - If it was **rejected**, you can **re-upload** a new file on the same record.
+- **Tickets:** raise a support ticket (optionally with a photo). It goes to your tutor, who may forward it to the admin.
+- **Profile:** upload or remove your photo, see your tutor and staff.
+- **Points explained:** an in-app summary of the rules.
+- **Appearance:** switch between Light, Dark and Teal themes.
+- **Forgot password:** from the login page, choose *Reset / Forgot Password*. An OTP is emailed to you (valid for 10 minutes).
 
 ---
 
-# 10. Certificate Approval Flow
+## 11. Points rules
 
-Typical flow:
+Implemented in `activity-points-backend/utils/calcPoints.js` (SBTE Kerala, Annexure 1):
 
-```text
-Student
-   |
-   | uploads certificate
-   v
-Pending certificate
-   |
-   +--> Tutor approves
-   |       |
-   |       +--> points awarded
-   |
-   +--> Tutor rejects
-   |       |
-   |       +--> rejection reason
-   |
-   +--> Tutor reassigns
-   |
-   +--> Tutor reverts to pending
-```
+| Rule | Regular student | Lateral entry |
+|---|---|---|
+| Points needed to pass | **60** | **40** |
+| Maximum from any one category | **40** | **30** |
 
-Tutor certificate routes:
+**Exceptions and special cases**
+- Categories with their own ceiling in the SBTE table override the generic 40. For example **NCC and NSS cap at 50** for regular students. For lateral-entry students the cap is the lower of the category cap and 30.
+- **Arts, Sports and Games:** participation and position awards are **not added together**. Only the **highest single award** in that category counts.
+- Totals are recalculated from scratch after every approve, reject, reassign or revert, so they cannot drift.
 
-```text
-GET  /api/tutors/certificates/pending
-GET  /api/tutors/certificates
-POST /api/tutors/certificates/:id/approve
-POST /api/tutors/certificates/:id/reject
-PATCH /api/tutors/certificates/:id/reassign
-POST /api/tutors/certificates/:id/revert-to-pending
-```
-
-Frontend pages:
-
-```text
-PendingCertificates.jsx
-ApprovedCertificates.jsx
-CertificatesPage.jsx
-UploadCertificates.jsx
-```
+The categories, subcategories and their points come from the database (seeded from `seedCategories.js` and editable by the admin).
 
 ---
 
-# 11. Student Management
+## 12. CSV file formats
 
-Students can be managed by permitted tutors and admins.
+The first row must be the header, spelled exactly as shown. Use UTF-8 text files.
 
-Admin endpoints:
+### Students (uploaded by a tutor)
 
-```text
-GET    /api/admin/students
-POST   /api/admin/students
-PATCH  /api/admin/students/:id
-DELETE /api/admin/students/:id
+```csv
+name,registerNumber,email,isLateralEntry
+Anu Joseph,2201001,anu@example.com,false
+Rahul K,2201002,rahul@example.com,true
 ```
 
-Tutor endpoints include:
+- `name`, `registerNumber` and `email` are required.
+- `isLateralEntry` accepts `true`, `yes` or `1` (any case). Anything else means a regular student.
+- All students are placed in the tutor's own batch and branch.
+- Register numbers and emails must be unique. Duplicates are skipped and reported by row number.
 
-```text
-GET    /api/tutors/students
-POST   /api/tutors/students
-POST   /api/tutors/students/upload
-DELETE /api/tutors/students/:id
+### Tutors (uploaded by an admin)
+
+```csv
+name,email,password,role,batch,branch
+Asha M,asha@college.edu,Temp#1234,tutor,2024-2027,Computer Engineering
+Dr Ravi,ravi@college.edu,Temp#5678,hod,,Computer Engineering
+Principal Name,principal@college.edu,Temp#9999,principal,,
 ```
 
-Tutor student pages:
-
-```text
-StudentList.jsx
-StudentDetails.jsx
-TutorStudentsList.jsx
-UploadCSV.jsx
-```
-
-The CSV upload functionality is supported by:
-
-```text
-UploadCSV.jsx
-```
-
-and Excel-related frontend utilities.
+- `batch` and `branch` are matched by **name** (not case sensitive) against existing records, so create them first.
+- Rows that break the role rules are skipped and listed in the result. Nothing is created half-configured.
 
 ---
 
-# 12. Tutor Management
+## 13. Login, passwords and sessions
 
-Admin tutor routes include:
+| Role | Login ID | Reset method |
+|---|---|---|
+| Student | Register number | OTP emailed (10 minutes) |
+| Tutor / HOD / Principal | Email | OTP emailed (10 minutes) |
+| Admin | Email | Admin forgot-password flow |
 
-```text
-POST   /api/admin/tutors
-GET    /api/admin/tutors
-DELETE /api/admin/tutors/:id
-PATCH  /api/admin/tutors/:id/assign
-POST   /api/admin/tutors/upload
-```
-
-Tutor roles supported by the model:
-
-```text
-tutor
-hod
-principal
-```
-
-Scope:
-
-- `tutor`: assigned batch + branch
-- `hod`: all batches within assigned branch
-- `principal`: all batches and branches
-
-Role rules are centralized in:
-
-```text
-utils/tutorRoleRules.js
-```
+- Passwords are hashed with bcrypt. New passwords must be at least 8 characters.
+- New students get a random 10-character password (letters and digits, without look-alike characters).
+- Sessions use a JWT stored in the browser: `token` (student), `tutorToken` (tutor) and `adminToken` (admin).
+- **Tokens do not expire.** A user stays signed in until they press **Logout** (or clear browser data). To force every user to sign in again, change `JWT_SECRET` and restart the backend.
+- Logout asks for confirmation, clears the push token, local data and offline caches, then returns to the login page.
 
 ---
 
-# 13. Batch and Branch Management
+## 14. Notifications, offline use and PWA
 
-Batch endpoints:
-
-```text
-POST   /api/admin/batches
-GET    /api/admin/batches
-DELETE /api/admin/batches/:id
-DELETE /api/admin/batches/:id/students
-```
-
-Branch endpoints:
-
-```text
-POST   /api/admin/branches
-GET    /api/admin/branches
-DELETE /api/admin/branches/:id
-```
-
-Models:
-
-```text
-models/Batch.js
-models/Branch.js
-```
+- **Push notifications** (certificate approved or rejected, new certificate uploaded, ticket updates) use Firebase Cloud Messaging. Only the **most recently logged-in device** of an account receives pushes.
+- The backend service account and the frontend web config must belong to the **same Firebase project**, otherwise sending fails with `messaging/mismatched-credential`.
+- The app registers one service worker (`public/firebase-messaging-sw.js`) that handles push and **offline caching**, so the app can open and show last-known data without a connection.
+- The site is installable as a PWA (manifest and icons are in `public/`).
 
 ---
 
-# 14. Activity Categories
+## 15. Deployment
 
-Categories are hierarchical:
+### Backend (example: Render Web Service)
 
-```text
-Category
-  └── Subcategory
-        └── Level
-              └── Prize
-```
+| Setting | Value |
+|---|---|
+| Root directory | `activity-points-backend` |
+| Build command | `npm ci` |
+| Start command | `npm start` |
+| Node version | 22 (set `NODE_VERSION` if needed) |
+| Environment | every variable from `.env`, set in the Render dashboard |
 
-A subcategory can have:
+Use `npm ci`, **not** `yarn`. The project has a `package-lock.json` and no `yarn.lock`, so yarn ignores the lockfile and installs newer package versions that need a newer Node version, which fails the build.
 
-- fixed points
-- achievement levels
-- optional maximum points
+Set `FRONTEND_URL` to your deployed frontend address. On the free plan the server sleeps when idle, so the first request after a break can take 30 to 60 seconds. Put the database and server in nearby regions for speed.
 
-Categories can also have a maximum point cap.
+### Frontend (Netlify, Render Static Site, Vercel and others)
 
-Admin category routes support creating, editing and deleting:
+1. Set the environment variable `VITE_API_URL` to `https://<your-backend-host>/api` and the `VITE_FIREBASE_*` variables.
+2. Build command: `npm run build`. Publish directory: `dist`.
+3. Single-page-app routing: `public/_redirects` (`/* /index.html 200`) already handles this on Netlify and Render. On Vercel add a rewrite of all paths to `/index.html`.
 
-- Categories
-- Subcategories
-- Levels
-
-Routes:
-
-```text
-GET    /api/admin/categories
-POST   /api/admin/categories
-PUT    /api/admin/categories/:id
-DELETE /api/admin/categories/:id
-
-POST   /api/admin/categories/:id/subcategory
-PUT    /api/admin/categories/:categoryId/subcategory/:subId
-DELETE /api/admin/categories/:categoryId/subcategory/:subId
-
-POST   /api/admin/categories/:categoryId/subcategory/:subId/level
-PUT    /api/admin/categories/:categoryId/subcategory/:subId/level/:levelName
-DELETE /api/admin/categories/:categoryId/subcategory/:subId/level/:levelName
-```
-
-Public/student lookup routes:
-
-```text
-GET /api/categories
-GET /api/categories/:id
-```
+> `VITE_*` values are baked in at build time. After changing them, rebuild and redeploy the frontend.
 
 ---
 
-# 15. Profile Photos
+## 16. Security checklist
 
-Students, tutors, and admins have profile-photo support.
+Do these before real students use the system:
 
-The models store:
-
-```text
-profilePhoto
-profilePhotoFileId
-```
-
-The actual media is stored on ImageKit.
-
-## Student
-
-```text
-PATCH  /api/students/profile-photo
-DELETE /api/students/profile-photo
-```
-
-## Tutor
-
-```text
-PATCH  /api/tutors/profile-photo
-DELETE /api/tutors/profile-photo
-```
-
-## Admin
-
-```text
-PATCH  /api/admin/auth/profile-photo
-DELETE /api/admin/auth/profile-photo
-```
-
-The photo system supports:
-
-- Add photo
-- Replace photo
-- Delete photo
-- ImageKit file cleanup
-- Rectangular crop
-- Dragging
-- Zooming
-- Corner resizing
-- Upload progress state
-- Automatic modal closing after successful upload
-
-Frontend crop-related components:
-
-```text
-PhotoCropModal.jsx
-ImageCropModal.jsx
-CertCropModal.jsx
-```
-
-The profile-specific photo modal is:
-
-```text
-PhotoCropModal.jsx
-```
+- [ ] Use a long random `JWT_SECRET` and never commit `.env` or Firebase key files (they are already in `.gitignore`).
+- [ ] Create the first admin immediately after deploying (see 7.1).
+- [ ] **Restrict CORS.** The backend currently allows every origin (`app.use(cors())` in `index.js`). Limit it to your frontend URL.
+- [ ] **Add a stricter rate limit on login and password-reset routes.** Right now only a general 200 requests per 15 minutes applies.
+- [ ] Delete leftover files in `activity-points-backend/uploads/` (temporary CSVs) and add `uploads/` to `.gitignore`.
+- [ ] Keep regular MongoDB backups.
+- [ ] Remember that non-expiring tokens stay valid if stolen. Rotate `JWT_SECRET` if a device is lost.
+- [ ] Do not run `npm audit fix --force`. It can upgrade packages to breaking versions.
 
 ---
 
-# 16. Profile Completion
+## 17. Troubleshooting
 
-The application contains profile-completion rings and hints.
-
-Components:
-
-```text
-ProfileCompletionRing.jsx
-ProfileCompletionHint.jsx
-```
-
-Student completion is based on independent 25% milestones:
-
-```text
-25%  Login
-25%  First-time password setup
-25%  Profile photo
-25%  First certificate
-```
-
-The milestones are independent rather than sequential.
-
-For example, deleting a photo removes **25 percentage points from the current completion**, rather than forcing a fixed percentage.
-
-Tutor/admin completion uses the activity-based completion logic implemented in the current project.
-
-The completion UI is displayed in dashboard/profile areas and is designed to refresh after relevant changes.
+| Problem | Likely cause and fix |
+|---|---|
+| Build fails on Render with `engine "node" is incompatible` | The build used yarn. Change the build command to `npm ci`. |
+| `MongoDB connection failed` | Wrong `MONGO_URI`, or your IP is not allowed in Atlas *Network Access*. |
+| Browser shows CORS or network errors | `VITE_API_URL` is wrong, the backend is asleep or down, or CORS was restricted to a different URL. |
+| Student never got the welcome email | The `FROM_EMAIL` is not a verified sender in Brevo, or `BREVO_API_KEY` is wrong. The tutor still sees the password once after adding a single student. |
+| No push notifications | Backend and frontend use different Firebase projects, `VITE_FIREBASE_*` is missing, the user denied notification permission, or they logged in on another device since. |
+| Tutor sees "account isn't fully set up" | Their role/batch/branch combination is invalid. An admin must reassign it. |
+| "HOD and Principal accounts have view-only access" | Expected. Those roles cannot change data. |
+| CSV rows fail | Header names are misspelled, the batch or branch name does not exist, or the register number or email is a duplicate. Check the row messages in the result. |
+| Certificate upload fails | The file is not an image or PDF, or it is larger than 5 MB. Check the ImageKit keys. |
+| Frontend changes to `.env` do nothing | Restart `npm run dev`, or rebuild for production. |
+| Everyone was logged out | `JWT_SECRET` was changed. This is expected. |
 
 ---
 
-# 17. Push Notifications
+## 18. API overview
 
-Push functionality uses:
+Base URL: `/api`. Student routes use the student token, tutor routes the tutor token, admin routes the admin token.
 
-```text
-Firebase Cloud Messaging (FCM)
-```
+| Prefix | Purpose |
+|---|---|
+| `/api/auth` | Student login, forgot/reset/change password |
+| `/api/students` | Student profile, photo, dropdown data, my tutor/staff, push token |
+| `/api/tutors` | Tutor login, students (list/add/CSV/delete), certificates (list/approve/reject/reassign/revert), profile, push token, password reset |
+| `/api/certificates` | Student upload, re-upload, list own, cancel |
+| `/api/categories` | Categories, subcategories and levels (read) |
+| `/api/meta` | Batches and branches (read) |
+| `/api/admin/auth` | Admin login, register, admins list/delete, profile, password reset |
+| `/api/admin` | Tutors, students, batches, branches and categories management, activity logs (`/logs`, `/logs/export`) |
+| `/api/tickets` | Student, tutor and admin ticket flows, unread counts, notifications |
 
-Frontend utility:
-
-```text
-src/utils/pushNotifications.js
-```
-
-Firebase configuration:
-
-```text
-src/utils/firebase.js
-public/firebase-messaging-sw.js
-```
-
-The application supports:
-
-- Permission request
-- Web FCM token registration
-- Silent token synchronization when permission is already granted
-- Foreground messages
-- Background messages
-- Notification click handling
-- Service-worker based notifications
-
-## Single-device notification model
-
-Students and tutors intentionally store **one FCM token**.
-
-Student model:
-
-```text
-fcmToken.token
-fcmToken.platform
-fcmToken.updatedAt
-```
-
-When the same student registers push on another device, the new token replaces the old one.
-
-Therefore:
-
-```text
-Device A -> active notification device
-
-Student logs into Device B
-        |
-        v
-Device B token replaces Device A token
-        |
-        v
-Device B -> active notification device
-Device A -> no longer receives pushes
-```
-
-This is intentional. The project does **not** use a multi-device token array for students/tutors.
-
-The current frontend push utility explicitly refreshes the Firebase token before syncing it, which helps avoid stale web-push tokens.
-
-### Push endpoints
-
-Student:
-
-```text
-PATCH /api/students/fcm-token
-```
-
-Tutor:
-
-```text
-PATCH /api/tutors/fcm-token
-```
-
-Admin:
-
-```text
-PATCH /api/admin/auth/fcm-token
-```
-
-Admin notifications can be sent to admin accounts according to the backend FCM implementation.
+Health check: `GET /` returns `{"message":"Activity Points API is running"}`.
 
 ---
 
-# 18. Notification Types
-
-The backend FCM utility is:
-
-```text
-utils/fcm.js
-```
-
-Push notifications are used for application events such as:
-
-- Certificate uploaded
-- Certificate approved
-- Certificate rejected
-- Ticket-related events
-- Other application notification events implemented by the backend
-
-In-app ticket notification badges are handled separately from browser/device push notifications.
-
----
-
-# 19. Support Ticket System
-
-The ticket system is unified in:
-
-```text
-models/Ticket.js
-routes/ticketRoutes.js
-```
-
-## Student flow
-
-```text
-Student creates ticket
-        ↓
-Assigned tutor receives it
-        ↓
-Tutor resolves
-       OR
-Tutor forwards to admin
-```
-
-## Tutor flow
-
-A tutor can also create a request directly for admin.
-
-Ticket ownership:
-
-```text
-currentOwner = tutor
-currentOwner = admin
-```
-
-Ticket status:
-
-```text
-open
-resolved
-```
-
-Tickets can contain an optional ImageKit issue photo.
-
-The model stores a timeline of:
-
-```text
-created
-forwarded
-resolved
-reopened
-```
-
-There are also seen/unseen flags for the relevant user roles.
-
----
-
-# 20. Ticket API
-
-Student:
-
-```text
-POST  /api/tickets/student
-GET   /api/tickets/student/my
-PATCH /api/tickets/student/:id/seen
-GET   /api/tickets/student/unread-count
-```
-
-Tutor:
-
-```text
-GET   /api/tickets/tutor
-POST  /api/tickets/tutor
-PATCH /api/tickets/tutor/:id/resolve
-PATCH /api/tickets/tutor/:id/forward
-PATCH /api/tickets/tutor/:id/seen
-GET   /api/tickets/tutor/unread-count
-GET   /api/tickets/tutor/new-count
-GET   /api/tickets/tutor/notifications
-PATCH /api/tickets/tutor/:id/seen-new
-```
-
-Admin:
-
-```text
-GET   /api/tickets/admin
-GET   /api/tickets/admin/unread-count
-GET   /api/tickets/admin/notifications
-PATCH /api/tickets/admin/:id/seen
-PATCH /api/tickets/admin/:id/resolve
-```
-
----
-
-# 21. Activity Audit Log
-
-The audit model is:
-
-```text
-models/ActivityLog.js
-```
-
-The log is intentionally append-only.
-
-There are no update/delete routes for activity-log records.
-
-The log records:
-
-- actor type
-- actor ID
-- actor name/email
-- action code
-- description
-- target type/ID/name
-- structured metadata
-- IP address
-- creation timestamp
-
-Admin log endpoints:
-
-```text
-GET /api/admin/logs
-GET /api/admin/logs/export
-```
-
-The frontend Admin panel can view/export the audit information.
-
----
-
-# 22. Image/File Storage
-
-ImageKit utilities:
-
-```text
-utils/imagekit.js
-utils/imagekitPaths.js
-```
-
-Used for:
-
-- Profile photos
-- Certificate images/files
-- Ticket issue images
-
-Uploaded files have their ImageKit file IDs retained when deletion/replacement is supported, allowing the application to clean up old media.
-
-There are also local backend upload artifacts in:
-
-```text
-activity-points-backend/uploads/
-```
-
-These are part of the supplied project archive and should be reviewed before production deployment if they are intended to remain as tracked project data.
-
----
-
-# 23. Email System
-
-Email helpers:
-
-```text
-utils/sendOTPEmail.js
-utils/sendWelcomeEmail.js
-```
-
-Brevo/Sendinblue configuration is supplied through the backend `.env`.
-
-Used for flows such as:
-
-- OTP
-- Password recovery/reset
-- Student welcome/account email
-
----
-
-# 24. Password Setup and Recovery
-
-Student:
-
-```text
-/auth/forgot-password
-/auth/reset-password
-/auth/change-password
-```
-
-Tutor:
-
-```text
-/tutors/forgot-password
-/tutors/reset-password
-```
-
-Admin:
-
-```text
-/admin/auth/forgot-password
-/admin/auth/reset-password
-```
-
-The student/tutor models also contain:
-
-```text
-firstTimePasswordSet
-```
-
-which is used by the frontend to determine whether the password setup/completion prompt should continue appearing.
-
----
-
-# 25. Student Activity Points
-
-The student point calculation logic exists in both frontend and backend:
-
-```text
-backend/utils/calcPoints.js
-frontend/src/utils/calcPoints.js
-```
-
-The certificate model stores:
-
-```text
-potentialPoints
-pointsAwarded
-```
-
-The backend therefore has a record of the points calculated at upload time and the points ultimately awarded during approval.
-
-The Student dashboard also presents progress information, including regular/lateral-entry activity requirements where applicable.
-
----
-
-# 26. Lateral Entry
-
-Student records contain:
-
-```text
-isLateralEntry
-```
-
-The OTP/account setup flow allows a student to identify as a lateral-entry student.
-
-The application uses this information for the different activity-point requirement.
-
-The current UI logic distinguishes:
-
-```text
-Regular student -> 60 point requirement
-Lateral-entry student -> 40 point requirement
-```
-
-The corresponding setup control is in:
-
-```text
-pages/VerifyOtp.jsx
-```
-
----
-
-# 27. Theme and Appearance
-
-Theme infrastructure:
-
-```text
-context/ThemeContext.jsx
-pages/AppearanceSettings.jsx
-components/ThemeSwitcher.jsx
-utils/colorTheme.js
-css/theme.css
-```
-
-The application supports light/dark/system appearance behavior.
-
-The project also contains theme-specific CSS for dashboard, profile, tutor, admin, tickets, certificate and modal interfaces.
-
-When modifying theme colors, prefer the application's CSS variables/theme system instead of adding hard-coded black/white text. This prevents dark-mode contrast problems.
-
----
-
-# 28. Navigation and Layout
-
-Student shared layout:
-
-```text
-layouts/StudentLayout.jsx
-```
-
-Navigation:
-
-```text
-components/BottomNav.jsx
-components/TutorBottomNav.jsx
-```
-
-The application supports responsive navigation.
-
-On mobile, the bottom navigation is fixed and the content layout reserves only the required safe space so the final page content is not hidden.
-
-On desktop, navigation uses the desktop layout rather than leaving an unnecessary bottom reservation.
-
----
-
-# 29. PWA and Offline Support
-
-Public files include:
-
-```text
-public/manifest.json
-public/sw.js
-public/firebase-messaging-sw.js
-public/_redirects
-public/icon-192.png
-public/icon-512.png
-public/icons/*
-```
-
-Components/utilities include:
-
-```text
-InstallAppBanner.jsx
-OfflineBanner.jsx
-hooks/useOnlineStatus.js
-utils/installPrompt.js
-```
-
-The service-worker setup also supports the application's web push integration.
-
----
-
-# 30. Frontend Component Reference
-
-```text
-AdminPrivateRoute.jsx
-  Protects admin routes.
-
-BootLoader.jsx
-  Startup/loading UI.
-
-BottomNav.jsx
-  Student responsive navigation.
-
-CertCropModal.jsx
-  Certificate image cropping.
-
-CertModal.jsx
-  Certificate-related modal UI.
-
-ImageCropModal.jsx
-  General image crop functionality.
-
-InstallAppBanner.jsx
-  PWA installation prompt/banner.
-
-NotificationPermissionBanner.jsx
-  Notification permission UI.
-
-OfflineBanner.jsx
-  Offline status banner.
-
-PasswordSetupPrompt.jsx
-  Password setup reminder.
-
-PhotoCropModal.jsx
-  Profile-photo crop/upload workflow.
-
-PrivateRoute.jsx
-  Student route protection.
-
-ProfileCompletionHint.jsx
-  Completion-step explanation.
-
-ProfileCompletionRing.jsx
-  Circular completion indicator.
-
-ThemeSwitcher.jsx
-  Theme switching UI.
-
-TutorBottomNav.jsx
-  Tutor navigation.
-
-TutorPrivateRoute.jsx
-  Tutor route protection.
-```
-
----
-
-# 31. Frontend Contexts
-
-```text
-AuthContext.jsx
-  Authentication/user/role state.
-
-StudentTabContext.js
-  Student tab/navigation state.
-
-TutorTabContext.js
-  Tutor tab/navigation state.
-
-ThemeContext.jsx
-  Global appearance/theme state.
-```
-
----
-
-# 32. Frontend API Helpers
-
-```text
-api/axiosInstance.js
-  Student/general authenticated API client.
-
-api/tutorAxios.js
-  Tutor API client.
-
-api/adminAxios.js
-  Admin API client.
-
-utils/api.js
-  General API-related helpers.
-
-utils/ticketApi.js
-  Ticket API helpers.
-```
-
----
-
-# 33. Frontend Utilities
-
-```text
-calcPoints.js
-  Activity-point calculations.
-
-colorTheme.js
-  Theme/color helpers.
-
-compressCertImage.js
-  Certificate image compression.
-
-constants.js
-  Shared constants.
-
-firebase.js
-  Firebase Web SDK configuration/initialization.
-
-installPrompt.js
-  PWA installation handling.
-
-noImgCallout.js
-  Missing-image/callout helper.
-
-pageDataCache.js
-  Page data caching.
-
-pushNotifications.js
-  FCM/web push registration and notification handling.
-
-tutorExcelExport.js
-  Tutor/student Excel export.
-
-tutorPdfExport.js
-  Tutor/student PDF export.
-```
-
----
-
-# 34. Frontend Pages
-
-## Student
-
-```text
-Login.jsx
-Dashboard.jsx
-UploadCertificates.jsx
-CertificatesPage.jsx
-Tickets.jsx
-Profile.jsx
-AppearanceSettings.jsx
-ForgotPassword.jsx
-ResetPassword.jsx
-VerifyOtp.jsx
-```
-
-## Tutor
-
-```text
-TutorLogin.jsx
-TutorDashboard.jsx
-TutorProfile.jsx
-TutorStudentsList.jsx
-StudentList.jsx
-StudentDetails.jsx
-UploadCSV.jsx
-PendingCertificates.jsx
-ApprovedCertificates.jsx
-TutorTickets.jsx
-TutorForgotPassword.jsx
-```
-
-## Admin
-
-```text
-AdminLogin.jsx
-AdminPanel.jsx
-AdminTickets.jsx
-AdminForgotPassword.jsx
-```
-
-The common login route is `/`; the separate TutorLogin/AdminLogin components remain in the source project even though `App.jsx` currently routes the primary login entry through the common `Login.jsx`.
-
----
-
-# 35. Backend Controllers
-
-```text
-controllers/authController.js
-  Student authentication-related controller logic.
-
-controllers/certificateController.js
-  Certificate processing/controller logic.
-
-controllers/uploadController.js
-  Upload handling/controller logic.
-```
-
-Most role-specific business operations are also implemented directly in the route modules in this project.
-
----
-
-# 36. Backend Models
-
-```text
-ActivityLog.js
-  Immutable audit trail.
-
-Admin.js
-  Admin account, password, profile photo and push token.
-
-Batch.js
-  Academic batch.
-
-Branch.js
-  Academic branch.
-
-Category.js
-  Activity categories, subcategories, levels and prize points.
-
-Certificate.js
-  Student activity certificate.
-
-Student.js
-  Student account, academic assignment, points, push token and photo.
-
-Ticket.js
-  Support-ticket lifecycle.
-
-Tutor.js
-  Tutor/HOD/Principal account, scope, push token and photo.
-```
-
----
-
-# 37. Backend Utilities
-
-```text
-activityLog.js
-  Central activity-log helper.
-
-calcPoints.js
-  Server-side point calculation.
-
-defaultPassword.js
-  Default/random password-related helper.
-
-deleteBatchCascade.js
-  Cascading batch deletion support.
-
-deleteStudentCascade.js
-  Cascading student deletion support.
-
-fcm.js
-  Firebase Cloud Messaging send/notification helpers.
-
-imagekit.js
-  ImageKit client/upload/delete helpers.
-
-imagekitPaths.js
-  ImageKit path organization.
-
-sendOTPEmail.js
-  OTP email.
-
-sendWelcomeEmail.js
-  Welcome email.
-
-syncStudentCertFolder.js
-  Student certificate-folder synchronization.
-
-tutorRoleRules.js
-  Tutor/HOD/Principal scope rules.
-```
-
----
-
-# 38. Database Scripts and Seed Files
-
-```text
-createAdmin.js
-  Creates an administrator account.
-
-seedCategories.js
-  Seeds activity categories.
-
-seedData.js
-  Seeds application data.
-
-scripts/backfillFirstTimePasswordSet.js
-  Backfills the first-time password flag.
-
-scripts/migrateFcmTokensToArray.js
-  Historical FCM-token migration utility.
-
-scripts/removeAndroidTokens.js
-  Historical token cleanup utility.
-```
-
-> The current Student/Tutor models use a **single FCM token object**, not an array. The migration scripts are retained historical/maintenance utilities and should not be run blindly against a production database without checking their intended migration state.
-
----
-
-# 39. Backend Middleware
-
-```text
-middleware/auth.js
-  Student/general authentication.
-
-middleware/tutorAuth.js
-  Tutor authentication.
-
-middleware/adminAuth.js
-  Admin authentication.
-```
-
----
-
-# 40. CSS Organization
-
-Important CSS groups include:
-
-```text
-AdminPanel.css
-AdminTickets.css
-AppearanceSettings.css
-ApprovedCertificates.css
-BootLoader.css
-CertCropModal.css
-CertModal.css
-ImageCropModal.css
-Login.css
-NotificationPermissionBanner.css
-OfflineBanner.css
-OtpVerificationPage.css
-PasswordSetupPrompt.css
-PendingCertificates.css
-PhotoCropModal.css
-Profile.css
-ProfileCompletionHint.css
-ProfileCompletionRing.css
-StudentDashboard.css
-StudentDetails.css
-StudentList.css
-Tickets.css
-TutorDashboard.css
-TutorProfile.css
-TutorTickets.css
-UploadCSV.css
-certificatespage.css
-modern.css
-theme.css
-upload.css
-```
-
-`theme.css` is especially important for global theme variables and dark/light behavior.
-
----
-
-# 41. Security and Reliability Features
-
-The backend currently includes:
-
-- JWT authentication
-- bcrypt password hashing
-- Role-specific authentication middleware
-- Helmet security headers
-- CORS
-- Express rate limiting
-- Multer file validation/size handling
-- Global JSON error handling
-- Immutable activity logging
-- ImageKit file IDs for media cleanup
-- Password reset expiration fields
-- Firebase service-account separation from frontend configuration
-
-The backend also converts common Multer/file-filter errors into JSON responses instead of allowing Express to return an HTML error page.
-
----
-
-# 42. Important Data Relationships
-
-High-level relationship:
-
-```text
-Batch ─────────────┐
-                   │
-Branch ────────────┼──> Student
-                   │       │
-                   │       ├── Certificates
-                   │       ├── Tickets
-                   │       └── Profile Photo
-                   │
-                   └──> Tutor
-                           │
-                           ├── Students
-                           ├── Certificates
-                           └── Tickets
-
-Category
-  └── Subcategory
-        └── Level
-              └── Prize points
-```
-
-Tickets snapshot batch/branch information when created so historical ticket routing information remains meaningful even if a student is later reassigned.
-
----
-
-# 43. Current Profile-Photo Flow
-
-```text
-Choose image
-     ↓
-PhotoCropModal
-     ↓
-Rectangular crop
-     ↓
-Drag / zoom / resize corners
-     ↓
-Use this crop
-     ↓
-Uploading... + spinner
-     ↓
-ImageKit upload
-     ↓
-Old ImageKit file cleanup when replacing
-     ↓
-Database profilePhoto/profilePhotoFileId update
-     ↓
-Modal closes automatically
-     ↓
-Profile/dashboard refreshes
-```
-
-Delete flow:
-
-```text
-Delete photo
-     ↓
-Confirmation
-     ↓
-ImageKit file deletion
-     ↓
-Database fields cleared
-     ↓
-Profile refreshed
-```
-
----
-
-# 44. Current Push Notification Flow
-
-```text
-Authenticated user
-      ↓
-Notification permission granted
-      ↓
-Firebase service worker registered
-      ↓
-Current FCM token obtained/refreshed
-      ↓
-PATCH token to backend
-      ↓
-Backend stores ONE token
-      ↓
-Application event occurs
-      ↓
-FCM sends push to stored token
-```
-
-For students/tutors:
-
-```text
-New device registers
-      ↓
-Previous token is replaced
-      ↓
-Only newest registered device receives push
-```
-
-Foreground notifications use the service worker registration's `showNotification()` mechanism.
-
-Background notification handling is in:
-
-```text
-public/firebase-messaging-sw.js
-```
-
----
-
-# 45. Root-Level and Static Files
-
-```text
-.gitignore
-  Git ignore rules.
-
-package.json
-  Root package manifest; currently contains an empty object.
-
-activity-points-backend/.env.example
-  Backend environment template.
-
-activity-points-frontend/.env.example
-  Frontend environment template.
-
-activity-points-frontend/index.html
-  Vite HTML entry point.
-
-activity-points-frontend/public/manifest.json
-  PWA manifest.
-
-activity-points-frontend/public/_redirects
-  Deployment redirect configuration.
-
-activity-points-frontend/public/sw.js
-  General application service worker.
-
-activity-points-frontend/public/firebase-messaging-sw.js
-  Firebase messaging/background push service worker.
-
-activity-points-frontend/public/icons/*
-  PWA icons.
-
-activity-points-frontend/public/icon-192.png
-activity-points-frontend/public/icon-512.png
-  PWA/application icons.
-```
-
----
-
-# 46. Build and Deployment Notes
-
-Before deployment:
-
-1. Configure MongoDB.
-2. Configure backend `.env`.
-3. Configure frontend `.env`.
-4. Configure Firebase Web Messaging.
-5. Configure Firebase Admin service credentials.
-6. Configure ImageKit.
-7. Configure Brevo email.
-8. Run backend.
-9. Build frontend.
-10. Serve the Vite build from the chosen hosting provider.
-11. Ensure the deployed frontend URL matches `FRONTEND_URL`.
-12. Ensure Firebase web push/service-worker files are served from the correct origin.
-
-For web push, the application needs a secure deployed origin (HTTPS), except for localhost development.
-
----
-
-# 47. Maintenance Rules
-
-When modifying the project:
-
-### Preserve role boundaries
-
-Do not bypass:
-
-```text
-PrivateRoute
-TutorPrivateRoute
-AdminPrivateRoute
-```
-
-or their backend middleware equivalents.
-
-### Preserve the single-device push model
-
-Do not convert:
-
-```text
-fcmToken
-```
-
-into multiple active device tokens unless the desired product behavior changes.
-
-### Preserve ImageKit cleanup
-
-When replacing/deleting profile photos, keep the `profilePhotoFileId` cleanup logic so unused media does not accumulate.
-
-### Preserve audit logging
-
-Activity logs are intentionally append-only.
-
-Do not add UI routes that modify or delete existing activity-log records.
-
-### Prefer theme variables
-
-For UI text/colors, use the global theme variables rather than hard-coded dark colors. This is especially important for dark mode.
-
-### Preserve responsive navigation
-
-Do not add an unnecessary desktop bottom-space reservation. Mobile content must retain only enough bottom padding to avoid being hidden behind the fixed navigation.
-
----
-
-# 48. Troubleshooting
-
-## Student receives no push notification
-
-Check:
-
-1. Browser notification permission is `granted`.
-2. Firebase frontend variables are correct.
-3. Firebase backend service-account JSON is correct.
-4. Frontend and backend use the same Firebase project.
-5. Service worker is registered.
-6. Student has a current `fcmToken` in MongoDB.
-7. The stored token belongs to the currently active device.
-8. Browser/PWA notification permissions are not blocked.
-
-Remember: only the **latest registered student device** receives push notifications.
-
-## Dark-mode text is unreadable
-
-Check:
-
-```text
-src/css/theme.css
-```
-
-and the relevant page CSS for hard-coded colors such as black/dark slate text. Prefer the theme variables.
-
-## Profile photo upload does not finish
-
-Check:
-
-- ImageKit environment variables
-- Browser network request
-- ImageKit upload response
-- `profilePhotoFileId`
-- Crop modal upload state
-
-## Password prompt keeps returning
-
-Check:
-
-```text
-firstTimePasswordSet
-```
-
-and confirm the password-reset/change endpoint updates it to `true`.
-
----
-
-# 49. Current File Inventory
-
-The ZIP contains the following main source groups.
-
-## Backend
-
-```text
-config/
-controllers/
-middleware/
-models/
-routes/
-scripts/
-utils/
-uploads/
-```
-
-## Frontend
-
-```text
-src/api/
-src/assets/
-src/components/
-src/context/
-src/css/
-src/hooks/
-src/layouts/
-src/pages/
-src/utils/
-public/
-```
-
-The supplied archive contains approximately 200 filesystem entries, including source files, package manifests, configuration files, public assets, service workers, and backend upload artifacts.
-
----
-
-# 50. Important Final Notes
-
-- The root `package.json` is currently `{}`; backend and frontend have their own independent package manifests and npm commands.
-- Do not commit real `.env` files or Firebase private service-account credentials.
-- The current project intentionally uses **one active push device per Student/Tutor account**.
-- The current project includes profile-photo management for Student, Tutor, and Admin.
-- The profile-photo cropper is rectangular.
-- Certificate cropping is separate from profile-photo cropping.
-- The audit log is append-only.
-- Tickets use a role-based ownership workflow.
-- Student/Tutor/Admin authentication is separated by role and token storage.
-- Theme handling is shared across the application.
-- The current project contains historical FCM migration scripts; inspect migration state before running them on an existing production database.
-- The project should be treated as a single full-stack system: frontend and backend configuration must agree on API, Firebase, email, and media-storage settings.
+*This README was written from the code in the ZIP. If you change the code (routes, roles, rules), update the matching section.*
