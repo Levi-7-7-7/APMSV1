@@ -460,7 +460,6 @@ function StaffRow({ person, onEnlarge, showBatch = false }) {
           {person.branch?.name && <span className="profile-meta-chip">{person.branch.name}</span>}
           {showBatch && person.batch?.name && <span className="profile-meta-chip">{person.batch.name}</span>}
         </div>
-        <span className="profile-tutor-email">{person.email}</span>
       </div>
     </div>
   );
