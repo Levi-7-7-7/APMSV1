@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import '../css/Login.css';
 import axiosInstance from '../api/axiosInstance';
 import { useNavigate } from 'react-router-dom';
 import VisibilityRoundedIcon from '@mui/icons-material/VisibilityRounded';
@@ -24,23 +25,6 @@ export default function ForgotPassword() {
 
   const passwordsMatch = confirmPassword.length > 0 && newPassword === confirmPassword;
   const passwordsMismatch = confirmPassword.length > 0 && newPassword !== confirmPassword;
-
-  const eyeBtnStyle = {
-    position: 'absolute',
-    right: '2px',
-    top: '50%',
-    transform: 'translateY(-50%)',
-    width: '40px',
-    height: '40px',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    background: 'none',
-    border: 'none',
-    cursor: 'pointer',
-    color: '#6b7280',
-    padding: 0,
-  };
 
   const resetMessages = () => {
     setError('');
@@ -182,7 +166,7 @@ export default function ForgotPassword() {
           type="button"
           onClick={() => setVisible(v => !v)}
           aria-label={visible ? 'Hide password' : 'Show password'}
-          style={eyeBtnStyle}
+          className="pw-eye-btn"
         >
           {visible ? <VisibilityOffRoundedIcon fontSize="small" /> : <VisibilityRoundedIcon fontSize="small" />}
         </button>
@@ -252,7 +236,7 @@ export default function ForgotPassword() {
             {renderPasswordField('Confirm New Password', confirmPassword, setConfirmPassword, showConfirm, setShowConfirm, 'Re-enter your new password')}
 
             {passwordsMismatch && <p className="error-message" style={{ marginTop: '-4px' }}>Passwords do not match</p>}
-            {passwordsMatch && <p style={{ color: '#16a34a', fontSize: '13px', marginTop: '-4px' }}>✓ Passwords match</p>}
+            {passwordsMatch && <p className="pw-match-text">✓ Passwords match</p>}
 
             <button type="submit" className="btn-primary" disabled={loading || passwordsMismatch || !registerNumber.trim() || !oldPassword || !newPassword || !confirmPassword} style={{ marginTop: '1rem' }}>
               {loading ? 'Changing Password...' : 'Change Password'}
@@ -302,7 +286,7 @@ export default function ForgotPassword() {
             {renderPasswordField('Confirm New Password', confirmPassword, setConfirmPassword, showConfirm, setShowConfirm, 'Re-enter your new password')}
 
             {passwordsMismatch && <p className="error-message" style={{ marginTop: '-4px' }}>Passwords do not match</p>}
-            {passwordsMatch && <p style={{ color: '#16a34a', fontSize: '13px', marginTop: '-4px' }}>✓ Passwords match</p>}
+            {passwordsMatch && <p className="pw-match-text">✓ Passwords match</p>}
 
             <button type="submit" className="btn-primary" disabled={loading || passwordsMismatch || !otp || !newPassword || !confirmPassword} style={{ marginTop: '1rem' }}>
               {loading ? 'Resetting...' : 'Reset Password'}

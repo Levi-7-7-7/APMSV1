@@ -1086,3 +1086,98 @@ body, html {
     transition: none;
   }
 }
+
+/* ================================================================
+   FORGOT / RESET PASSWORD SCREENS — theme-safe visibility fixes
+   These pages (student / tutor / admin) render a bare .btn-primary
+   (no .auth-submit-* role class), so it previously had NO background
+   and its white label vanished on the card. They also use .mode-btn,
+   which only lived in UploadCSV.css (not loaded on these routes), and
+   hardcoded grey/green colours that fail on dark/teal surfaces.
+   Everything below is token-driven so Light/Dark/Teal/Custom/System
+   all resolve correctly.
+   ================================================================ */
+.login-card .btn-primary {
+  background: linear-gradient(90deg, var(--blue-600), var(--blue-800));
+  color: var(--on-color) !important;
+}
+.login-card .btn-primary:disabled {
+  background: var(--slate-300);
+  color: var(--slate-500) !important;
+  box-shadow: none !important;
+  opacity: 1;
+}
+
+.login-card .mode-btn {
+  flex: 1;
+  min-height: 44px;
+  padding: 0.65rem 0.75rem;
+  background: var(--surface);
+  color: var(--slate-700);
+  border: 1.5px solid var(--slate-300);
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.login-card .mode-btn:hover:not(:disabled):not(.active) {
+  background: var(--slate-100);
+  color: var(--slate-800);
+}
+.login-card .mode-btn.active {
+  background: var(--blue-600);
+  color: var(--on-color);
+  border-color: var(--blue-600);
+}
+.login-card .mode-btn:disabled { opacity: .6; cursor: not-allowed; }
+
+.login-card .forgot-password { color: var(--blue-600); }
+:root[data-theme="dark"] .login-card .forgot-password,
+:root[data-theme="teal"] .login-card .forgot-password { color: var(--blue-800-text); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .login-card .forgot-password { color: var(--blue-800-text); }
+}
+.login-card .forgot-password:disabled { opacity: .55; cursor: not-allowed; }
+
+.login-card .form-label { color: var(--slate-700); }
+.login-card .login-header h1 { color: var(--slate-800); }
+.login-card .login-header p,
+.login-card .login-header p strong { color: var(--slate-600); }
+.login-card .login-header p strong { color: var(--slate-800); }
+
+.pw-eye-btn {
+  position: absolute;
+  right: 2px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 40px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: var(--slate-500);
+  padding: 0;
+}
+.pw-eye-btn:hover { color: var(--slate-800); }
+
+.pw-match-text {
+  color: var(--green-600);
+  font-size: 13px;
+  margin: 4px 0 0;
+}
+:root[data-theme="dark"] .pw-match-text { color: #4ade80; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .pw-match-text { color: #4ade80; }
+}
+
+/* Error / success banners: lighter text on dark surfaces for contrast */
+:root[data-theme="dark"] .login-card .error-message,
+:root[data-theme="teal"] .login-card .error-message { color: #fca5a5; background: rgba(239,68,68,.16); }
+:root[data-theme="dark"] .login-card .success-message,
+:root[data-theme="teal"] .login-card .success-message { color: #86efac; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .login-card .error-message { color: #fca5a5; background: rgba(239,68,68,.16); }
+  :root:not([data-theme]) .login-card .success-message { color: #86efac; }
+}

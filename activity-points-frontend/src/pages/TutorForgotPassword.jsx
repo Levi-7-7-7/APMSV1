@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import '../css/Login.css';
 import tutorAxios from '../api/tutorAxios';
 import { useNavigate } from 'react-router-dom';
 import VisibilityRoundedIcon from '@mui/icons-material/VisibilityRounded';
@@ -27,23 +28,6 @@ export default function TutorForgotPassword() {
 
   // 40x40 tap target instead of just the bare icon, so it's easy to hit on
   // a phone without missing and tapping into the text.
-  const eyeBtnStyle = {
-    position: 'absolute',
-    right: '2px',
-    top: '50%',
-    transform: 'translateY(-50%)',
-    width: '40px',
-    height: '40px',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    background: 'none',
-    border: 'none',
-    cursor: 'pointer',
-    color: '#6b7280',
-    padding: 0,
-  };
-
   // Step 1 — send OTP
   const handleSendOtp = async (e) => {
     e.preventDefault();
@@ -184,7 +168,7 @@ export default function TutorForgotPassword() {
                   type="button"
                   onClick={() => setShowPassword(v => !v)}
                   aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  style={eyeBtnStyle}
+                  className="pw-eye-btn"
                 >
                   {showPassword ? <VisibilityOffRoundedIcon fontSize="small" /> : <VisibilityRoundedIcon fontSize="small" />}
                 </button>
@@ -204,20 +188,20 @@ export default function TutorForgotPassword() {
                   disabled={loading}
                   style={{
                     paddingRight: '2.5rem',
-                    borderColor: passwordsMatch ? '#16a34a' : passwordsMismatch ? '#dc2626' : undefined,
+                    borderColor: passwordsMatch ? 'var(--green-600)' : passwordsMismatch ? 'var(--red-600)' : undefined,
                   }}
                 />
                 <button
                   type="button"
                   onClick={() => setShowConfirm(v => !v)}
                   aria-label={showConfirm ? 'Hide password' : 'Show password'}
-                  style={eyeBtnStyle}
+                  className="pw-eye-btn"
                 >
                   {showConfirm ? <VisibilityOffRoundedIcon fontSize="small" /> : <VisibilityRoundedIcon fontSize="small" />}
                 </button>
               </div>
               {passwordsMismatch && <p className="error-message" style={{ marginTop: '4px' }}>Passwords do not match</p>}
-              {passwordsMatch    && <p style={{ color: '#16a34a', fontSize: '13px', marginTop: '4px' }}>✓ Passwords match</p>}
+              {passwordsMatch    && <p className="pw-match-text">✓ Passwords match</p>}
             </div>
 
             {error   && <p className="error-message">{error}</p>}
