@@ -21,7 +21,7 @@ import PendingCertificates from './PendingCertificates';
 import ApprovedCertificates from './ApprovedCertificates';
 import ConfirmDialog from '../components/ConfirmDialog';
 import useBackClose from '../hooks/useBackClose';
-import { goToTab } from '../utils/appNavigation';
+import { goToTab, resetToLogin } from '../utils/appNavigation';
 import '../css/TutorDashboard.css';
 
 // The four swipeable tabs, mounted directly (side by side, in a
@@ -327,7 +327,7 @@ const TutorDashboard = () => {
     localStorage.removeItem('tutorName');
     localStorage.removeItem('tutorFirstTimePasswordSet');
     clearAllOfflineCaches();
-    navigate('/', { replace: true }); // redirect to login
+    resetToLogin(navigate); // redirect to login
   };
 
   // Logout button -> open the in-app confirmation dialog (no browser popup)

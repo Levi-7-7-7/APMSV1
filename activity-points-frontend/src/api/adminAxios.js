@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { hardResetToLogin } from '../utils/appNavigation';
 
 // All admin API calls go through this instance
 const adminAxios = axios.create({
@@ -18,7 +19,7 @@ adminAxios.interceptors.response.use(
   err => {
     if (err.response?.status === 401 || err.response?.status === 403) {
       localStorage.removeItem('adminToken');
-      window.location.href = '/admin/login';
+      hardResetToLogin('/admin/login');
     }
     return Promise.reject(err);
   }

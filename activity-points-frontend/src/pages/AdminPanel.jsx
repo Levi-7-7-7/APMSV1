@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import PhotoCropModal from "../components/PhotoCropModal";
 import useBackClose from "../hooks/useBackClose";
+import { resetToLogin } from "../utils/appNavigation";
 import ProfileCompletionRing from "../components/ProfileCompletionRing";
 import ProfileCompletionHint from "../components/ProfileCompletionHint";
 import AppearanceSettings from "./AppearanceSettings";
@@ -83,7 +84,7 @@ export default function AdminPanel() {
     localStorage.removeItem("adminToken");
     localStorage.removeItem("adminEmail");
     clearAllOfflineCaches();
-    navigate("/", { replace: true });
+    resetToLogin(navigate);
   };
 
   // Logout button -> open the in-app confirmation dialog (no browser popup)

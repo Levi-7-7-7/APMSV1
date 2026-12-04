@@ -1,3 +1,5 @@
+import { overlayEntryCount, suppressOverlayBack } from '../hooks/useBackClose';
+
 // Shared rules for how the Android/browser Back button should behave.
 //
 //  • The bottom-nav tabs are "root" screens. Switching between them must NOT
@@ -38,6 +40,8 @@ export function hasSession() {
 
 // Mutable navigation bookkeeping, owned by ExitGuard.
 export const navState = {
+  rearm: null,         // set by ExitGuard: leave the "press back again" window
+  pendingLogin: false, // rewind to the first entry, then show the login page
   guardIdx: null,   // history index of the entry that sits directly above the base entry
   pendingTab: null, // tab to replace-navigate to once a rewind finishes
 };
@@ -54,6 +58,9 @@ function currentIdx() {
  * entry, then replaces it, so one Back press still reaches the exit prompt.
  */
 export function goToTab(navigate, path) {
+  // If we're inside the "press back again to exit" window, restore the
+  // guard entry first so the switch below lands on top of it.
+  if (navState.rearm) navState.rearm();
   const cur = currentIdx();
   if (navState.guardIdx != null && cur > navState.guardIdx) {
     navState.pendingTab = path;
@@ -65,5 +72,38 @@ export function goToTab(navigate, path) {
       replace: true,
       state: navState.guardIdx != null ? { exitGuard: true } : undefined,
     });
+  }
+}
+
+/**
+ * Sign-out navigation. Rewinds the whole history stack to its first entry
+ * and shows the login page there, so Back on the login page leaves the app
+ * immediately instead of walking through every screen visited before.
+ */
+export function resetToLogin(navigate) {
+  const steps = currentIdx() + overlayEntryCount();
+  navState.guardIdx = null;
+  navState.pendingTab = null;
+  if (steps > 0) {
+    navState.pendingLogin = true;
+    suppressOverlayBack(true);
+    // Safety net: never leave overlay clean-up disabled.
+    setTimeout(() => suppressOverlayBack(false), 1500);
+    window.history.go(-steps);
+  } else {
+    navigate('/', { replace: true });
+  }
+}
+
+/** Same as resetToLogin, for code outside React (axios 401 handlers). */
+export function hardResetToLogin(path = '/') {
+  const idx = currentIdx();
+  const go = () => window.location.replace(path);
+  if (idx > 0) {
+    window.addEventListener('popstate', go, { once: true });
+    window.history.go(-idx);
+    setTimeout(go, 800);
+  } else {
+    go();
   }
 }

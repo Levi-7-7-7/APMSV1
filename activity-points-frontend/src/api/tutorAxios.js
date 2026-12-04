@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { hardResetToLogin } from '../utils/appNavigation';
 
 // All tutor API calls go through this instance
 const tutorAxios = axios.create({
@@ -19,7 +20,7 @@ tutorAxios.interceptors.response.use(
     if (err.response?.status === 401) {
       localStorage.removeItem('tutorToken');
       localStorage.removeItem('tutorName');
-      window.location.href = '/';
+      hardResetToLogin('/');
     }
     return Promise.reject(err);
   }

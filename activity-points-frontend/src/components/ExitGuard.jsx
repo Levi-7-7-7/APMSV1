@@ -1,32 +1,72 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { useLocation, useNavigate, useNavigationType } from 'react-router-dom';
-import { LogOut } from 'lucide-react';
-import ConfirmDialog from './ConfirmDialog';
 import { suppressOverlayBack } from '../hooks/useBackClose';
 import { isRootPath, hasSession, navState } from '../utils/appNavigation';
+
+const EXIT_WINDOW_MS = 2500;
 
 /**
  * Native-app style Back behaviour (render once, inside <BrowserRouter>).
  *
- * On a root screen (a bottom-nav tab, or the admin panel) a "guard" history
- * entry is parked above the base entry. Pressing Back on that screen lands
- * on the base entry instead of leaving; we notice, put the guard back and
- * ask "Exit app?". Confirming closes the app WITHOUT logging out — the
- * session token is untouched, so reopening the app returns to where the
- * user was.
+ * A web page cannot close an installed app by itself — only the system Back
+ * gesture can, once there is no history left. So this works like most
+ * Android apps:
+ *
+ *  1. On a root screen (a bottom-nav tab or the admin panel) Back shows
+ *     "Press back again to exit" instead of going to the previous screen.
+ *  2. For a couple of seconds the history is left empty, so a second Back
+ *     press falls off the stack and the system closes the app. The session
+ *     token is untouched — the user stays signed in.
+ *  3. If nothing is pressed, the guard is put back and the cycle repeats.
  */
 export default function ExitGuard() {
   const location = useLocation();
   const navType = useNavigationType();
   const navigate = useNavigate();
-  const [exitOpen, setExitOpen] = useState(false);
+
+  const [showHint, setShowHint] = useState(false);
   const handledKey = useRef(null);
   const initialized = useRef(false);
-  const exiting = useRef(false);
   const lastRoot = useRef(null);
 
+  const waiting = useRef(false);        // inside the "press back again" window
+  const waitingReplace = useRef(false); // we just replaced the base entry
+  const waitingKey = useRef(null);
+  const waitTimer = useRef(null);
+
+  const endWait = useCallback((repush) => {
+    clearTimeout(waitTimer.current);
+    waitTimer.current = null;
+    if (!waiting.current) return;
+    waiting.current = false;
+    waitingReplace.current = false;
+    waitingKey.current = null;
+    setShowHint(false);
+    if (repush && lastRoot.current) {
+      // Put the guard back above the base entry.
+      navState.guardIdx = (typeof window.history.state?.idx === 'number' ? window.history.state.idx : 0) + 1;
+      navigate(lastRoot.current, { state: { exitGuard: true } });
+    }
+  }, [navigate]);
+
+  // Lets goToTab() leave the waiting window before it switches tabs.
   useEffect(() => {
-    if (exiting.current) return;
+    navState.rearm = () => endWait(true);
+    return () => { navState.rearm = null; clearTimeout(waitTimer.current); };
+  }, [endWait]);
+
+  useEffect(() => {
+    // Sign-out rewind finished → show the login page on the first entry.
+    if (navState.pendingLogin) {
+      navState.pendingLogin = false;
+      suppressOverlayBack(false);
+      endWait(false);
+      handledKey.current = null;
+      initialized.current = false;
+      lastRoot.current = null;
+      navigate('/', { replace: true });
+      return;
+    }
 
     // A rewind started by goToTab() has finished: swap in the wanted tab.
     // (Checked before the per-key de-dupe because the entry we rewound to
@@ -42,6 +82,17 @@ export default function ExitGuard() {
     if (handledKey.current === location.key) return;
     handledKey.current = location.key;
 
+    // Our own replace of the base entry while waiting for the second Back.
+    if (waiting.current && waitingReplace.current) {
+      waitingReplace.current = false;
+      waitingKey.current = location.key;
+      return;
+    }
+    if (waiting.current && waitingKey.current !== location.key) {
+      // The user did something else during the window — leave wait mode.
+      endWait(false);
+    }
+
     const path = location.pathname;
     const guarded = Boolean(location.state?.exitGuard);
     const idx = typeof window.history.state?.idx === 'number' ? window.history.state.idx : 0;
@@ -50,6 +101,7 @@ export default function ExitGuard() {
       if (path === '/') {
         navState.guardIdx = null;
         initialized.current = false;
+        lastRoot.current = null;
       }
       return;
     }
@@ -69,13 +121,25 @@ export default function ExitGuard() {
     // From here: a root screen without the guard tag.
     if (navType === 'POP') {
       if (initialized.current) {
-        // Back was pressed on the root screen → ask before leaving.
-        setExitOpen(true);
+        // Back was pressed on a root screen → wait for a second press.
+        // The base entry now has nothing below it, so that second press
+        // closes the app. Meanwhile show the tab the user was really on.
+        navState.guardIdx = idx + 1;
+        waiting.current = true;
+        setShowHint(true);
+        const target = lastRoot.current || path + location.search;
+        if (target !== path + location.search) {
+          waitingReplace.current = true;
+          navigate(target, { replace: true });
+        } else {
+          waitingKey.current = location.key;
+        }
+        clearTimeout(waitTimer.current);
+        waitTimer.current = setTimeout(() => endWait(true), EXIT_WINDOW_MS);
+        return;
       }
       initialized.current = true;
-      // Put the user back on the tab they were actually on, not on the
-      // (older) tab the base entry happens to point at.
-      pushGuard(lastRoot.current || path + location.search);
+      pushGuard();
       return;
     }
 
@@ -98,44 +162,31 @@ export default function ExitGuard() {
 
     // Fresh base entry (first load, or right after login).
     pushGuard();
-  }, [location, navType, navigate]);
+  }, [location, navType, navigate, endWait]);
 
-  const cancelExit = useCallback(() => setExitOpen(false), []);
-
-  const confirmExit = useCallback(() => {
-    exiting.current = true;
-    suppressOverlayBack(true);
-    setExitOpen(false);
-
-    // Rewind to the very first history entry, then step back once more.
-    // In an installed app (standalone PWA) there is nothing before that
-    // entry, so the system closes the app; in a normal browser tab it goes
-    // to the previous page. Nothing is cleared — the user stays logged in.
-    const idx = typeof window.history.state?.idx === 'number' ? window.history.state.idx : 0;
-    const steps = idx + 1; // +1 for the dialog's own overlay entry
-    let done = false;
-    const finish = () => {
-      if (done) return;
-      done = true;
-      window.removeEventListener('popstate', finish);
-      window.history.back();
-    };
-    window.addEventListener('popstate', finish);
-    window.history.go(-steps);
-    setTimeout(finish, 700);
-  }, []);
-
+  if (!showHint) return null;
   return (
-    <ConfirmDialog
-      open={exitOpen}
-      title="Exit app?"
-      message="Do you want to close the app? You'll stay signed in."
-      confirmLabel="Exit"
-      cancelLabel="Stay"
-      variant="primary"
-      icon={<LogOut size={24} />}
-      onConfirm={confirmExit}
-      onCancel={cancelExit}
-    />
+    <div
+      role="status"
+      aria-live="polite"
+      style={{
+        position: 'fixed',
+        left: '50%',
+        transform: 'translateX(-50%)',
+        bottom: 'calc(88px + env(safe-area-inset-bottom, 0px))',
+        zIndex: 3000,
+        padding: '0.65rem 1.1rem',
+        borderRadius: 999,
+        background: 'rgba(30, 41, 59, 0.94)',
+        color: '#fff',
+        fontSize: '0.88rem',
+        fontWeight: 500,
+        boxShadow: '0 6px 20px rgba(0,0,0,0.25)',
+        pointerEvents: 'none',
+        whiteSpace: 'nowrap',
+      }}
+    >
+      Press back again to exit
+    </div>
   );
 }

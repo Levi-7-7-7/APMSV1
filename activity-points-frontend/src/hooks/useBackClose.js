@@ -19,6 +19,12 @@ import { useEffect, useRef } from 'react';
  */
 let nextId = 1;
 let suppressCleanupBack = false;
+let liveEntries = 0; // overlay history entries currently parked on the stack
+
+// How many extra history entries open overlays are holding right now.
+export function overlayEntryCount() {
+  return liveEntries;
+}
 
 // Used by the exit flow, which rewinds history itself and must not have an
 // overlay's cleanup pop one more entry on top of that.
@@ -38,12 +44,19 @@ export default function useBackClose(open, onClose) {
     const id = nextId++;
     let poppedByBack = false;
     let cancelled = false;
+    let pushed = false;
+    let counted = true;
+    const release = () => {
+      if (pushed && counted) { counted = false; liveEntries = Math.max(0, liveEntries - 1); }
+    };
 
     // Deferred a tick so React StrictMode's dev-only mount/unmount/mount
     // cycle doesn't push, pop and push again in a racy order.
     const pushTimer = setTimeout(() => {
       if (cancelled) return;
       window.history.pushState({ ...(window.history.state || {}), __overlay: id }, '');
+      pushed = true;
+      liveEntries += 1;
     }, 0);
 
     const onPop = () => {
@@ -53,6 +66,7 @@ export default function useBackClose(open, onClose) {
       // Our entry is gone. If it was never pushed (popstate for something
       // unrelated before the timer fired) ignore it.
       poppedByBack = true;
+      release();
       onCloseRef.current?.();
     };
     window.addEventListener('popstate', onPop);
@@ -61,6 +75,7 @@ export default function useBackClose(open, onClose) {
       cancelled = true;
       clearTimeout(pushTimer);
       window.removeEventListener('popstate', onPop);
+      release();
       if (
         !poppedByBack &&
         !suppressCleanupBack &&

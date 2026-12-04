@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { hardResetToLogin } from '../utils/appNavigation';
 
 // All API calls go through this instance — base URL includes /api
 const axiosInstance = axios.create({
@@ -20,7 +21,7 @@ axiosInstance.interceptors.response.use(
       localStorage.removeItem('token');
       localStorage.removeItem('userData');
       localStorage.removeItem('userName');
-      window.location.href = '/';
+      hardResetToLogin('/');
     }
     return Promise.reject(err);
   }

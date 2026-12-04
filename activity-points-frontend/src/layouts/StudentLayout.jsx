@@ -18,7 +18,7 @@ import Dashboard from '../pages/Dashboard';
 import CertificateUploadScreen from '../pages/UploadCertificates';
 import CertificatesPage from '../pages/CertificatesPage';
 import { noImgCallout } from '../utils/noImgCallout';
-import { goToTab } from '../utils/appNavigation';
+import { goToTab, resetToLogin } from '../utils/appNavigation';
 import useBackClose from '../hooks/useBackClose';
 import ConfirmDialog from '../components/ConfirmDialog';
 import '../css/StudentDashboard.css';
@@ -302,7 +302,7 @@ const StudentLayout = () => {
     localStorage.removeItem('userName');
     localStorage.removeItem('firstTimePasswordSet');
     clearAllOfflineCaches();
-    navigate('/', { replace: true });
+    resetToLogin(navigate);
   };
 
   // Logout button -> open the in-app confirmation dialog (no browser popup)
