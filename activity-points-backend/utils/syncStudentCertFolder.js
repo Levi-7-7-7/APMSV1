@@ -1,150 +1,146 @@
 /**
  * utils/syncStudentCertFolder.js
  *
- * Keeps a student's ImageKit certificate folder in sync when an admin
- * changes their batch, branch, or name. The folder path
- * (/certificates/{branch}/{batch}/{studentName}) is built from exactly
- * those three things, so changing any of them would otherwise leave the
- * old folder behind (with old certs + profile photo inside it) and start
- * a brand new, empty-looking folder for anything uploaded afterwards.
+ * Keeps a student's ImageKit files in sync with their current
+ * name / branch / batch. The folder scheme is
+ *   /certificates/{branch}/{batch}/{studentName}
  *
- * Two cases:
- *   - Only batch/branch changed (name unchanged): ImageKit's moveFolder
- *     can relocate the whole folder as-is into the new parent in one call.
- *   - Name changed (with or without a batch/branch change): ImageKit has
- *     no folder-rename API, so instead every known file (certificates +
- *     profile photo) is moved into the new folder path individually, and
- *     the emptied old folder is then removed.
+ * Design (idempotent, per-file):
+ *   - The source of truth for "which files belong to this student" is
+ *     MongoDB: every Certificate.fileId plus Student.profilePhotoFileId.
+ *   - Each file is looked up by fileId, moved with moveFile ONLY if it is
+ *     not already in the target folder, then its fresh URL is saved back
+ *     to Mongo immediately. So Mongo never points at a stale URL for a file
+ *     that has moved, and one failed file never affects the others.
+ *   - We never use moveFolder (async job + would drag along another
+ *     student's files when two students share the same name) and never
+ *     delete the old folder unless ImageKit reports it empty.
+ *   - Because it just "makes reality match the student's current record",
+ *     it is safe to run any number of times. `resyncStudentFiles` exposes
+ *     that for retries / repair.
  *
- * Either way, every affected Certificate.fileUrl / Student.profilePhoto in
- * the database is refreshed afterwards so links keep working — ImageKit
- * URLs encode the folder path, so a moved file gets a new URL even though
- * its fileId never changes.
- *
- * Best-effort throughout: a sync failure is logged and reported back in
- * the return value, but must never throw past this module or block the
- * admin's edit from saving.
+ * Never throws: failures are logged and returned so the admin's edit is
+ * never blocked.
  */
 
 const Certificate = require('../models/Certificate');
 const Student = require('../models/Student');
 const imagekit = require('./imagekit');
-const { buildStudentCertFolder, sanitizeName } = require('./imagekitPaths');
+const { buildStudentCertFolder } = require('./imagekitPaths');
 
-const JOB_POLL_INTERVAL_MS = 1000;
-const JOB_POLL_MAX_TRIES = 10; // ~10s ceiling — these are single-student folders, so moves are small
-
-function sleep(ms) {
-  return new Promise(resolve => setTimeout(resolve, ms));
-}
-
-async function waitForBulkJob(jobId) {
-  for (let i = 0; i < JOB_POLL_MAX_TRIES; i++) {
-    await sleep(JOB_POLL_INTERVAL_MS);
+// Create every segment of `folderPath` (ImageKit may not create missing
+// parents on move). "Already exists" errors are expected and ignored.
+async function ensureFolder(folderPath) {
+  const segments = folderPath.split('/').filter(Boolean);
+  for (let i = 0; i < segments.length; i++) {
+    const parentFolderPath = '/' + segments.slice(0, i).join('/');
     try {
-      const status = await imagekit.getBulkJobStatus(jobId);
-      if (status?.status === 'Completed') return true;
+      await imagekit.createFolder({ folderName: segments[i], parentFolderPath });
     } catch (err) {
-      console.error(`Failed to poll ImageKit job ${jobId}:`, err.message);
-      return false;
+      // already exists -> fine. Anything else will surface on moveFile.
     }
   }
-  return false; // gave up waiting — the move may still finish on ImageKit's side later
 }
 
-// Re-fetch each known file's current URL from ImageKit and save it back onto
-// the matching Certificate/Student record, so stored links don't 404 after a move.
-async function refreshStoredUrls(studentId) {
-  const [certificates, student] = await Promise.all([
-    Certificate.find({ student: studentId }).select('fileId fileUrl'),
-    Student.findById(studentId).select('profilePhoto profilePhotoFileId'),
-  ]);
+// Move one tracked file into targetFolder (if needed) and persist its URL.
+async function moveAndRefresh(doc, idField, urlField, targetFolder) {
+  const fileId = doc[idField];
+  if (!fileId) return { skipped: true };
 
-  await Promise.all(certificates.map(async (cert) => {
-    if (!cert.fileId) return;
-    try {
-      const details = await imagekit.getFileDetails(cert.fileId);
-      if (details?.url && details.url !== cert.fileUrl) {
-        cert.fileUrl = details.url;
-        await cert.save();
-      }
-    } catch (err) {
-      console.error(`Failed to refresh URL for certificate ${cert._id}:`, err.message);
-    }
-  }));
+  const before = await imagekit.getFileDetails(fileId);
+  if (!before?.filePath) throw new Error('file not found on ImageKit');
 
-  if (student?.profilePhotoFileId) {
-    try {
-      const details = await imagekit.getFileDetails(student.profilePhotoFileId);
-      if (details?.url && details.url !== student.profilePhoto) {
-        student.profilePhoto = details.url;
-        await student.save();
-      }
-    } catch (err) {
-      console.error(`Failed to refresh profile photo URL for student ${studentId}:`, err.message);
+  const parent = before.filePath.slice(0, before.filePath.lastIndexOf('/'));
+  if (parent !== targetFolder) {
+    await imagekit.moveFile({ sourceFilePath: before.filePath, destinationPath: targetFolder });
+  }
+
+  const after = await imagekit.getFileDetails(fileId); // URL changes with the path
+  if (after?.url && after.url !== doc[urlField]) {
+    doc[urlField] = after.url;
+    await doc.save();
+  }
+  return { moved: parent !== targetFolder };
+}
+
+// Delete the folder only if ImageKit says nothing is left in it.
+async function removeIfEmpty(folderPath) {
+  try {
+    const items = await imagekit.listFiles({ path: folderPath, limit: 1 });
+    if (Array.isArray(items) && items.length === 0) {
+      await imagekit.deleteFolder(folderPath);
     }
+  } catch (err) {
+    console.error(`Could not clean up folder ${folderPath}:`, err.message);
   }
 }
 
 /**
- * @param studentId
+ * Make every file belonging to `studentId` live under the folder that
+ * matches the student's CURRENT name/branch/batch in MongoDB.
+ * Optionally pass `oldFolder` to tidy it up afterwards if it ends up empty.
+ */
+async function resyncStudentFiles(studentId, oldFolder = null) {
+  try {
+    const student = await Student.findById(studentId)
+      .populate('batch', 'name')
+      .populate('branch', 'name');
+    if (!student) return { moved: false, warning: 'Student not found' };
+
+    const targetFolder = buildStudentCertFolder(student.branch?.name, student.batch?.name, student.name);
+    if (!targetFolder) return { moved: false, warning: 'Student has no batch/branch/name to build a folder from' };
+
+    const certificates = await Certificate.find({ student: studentId });
+    const items = certificates.map(c => ({ doc: c, idField: 'fileId', urlField: 'fileUrl', label: `certificate ${c._id}` }));
+    if (student.profilePhotoFileId) {
+      items.push({ doc: student, idField: 'profilePhotoFileId', urlField: 'profilePhoto', label: 'profile photo' });
+    }
+    if (!items.length) return { moved: true, filesMoved: 0 };
+
+    await ensureFolder(targetFolder);
+
+    // Sequential on purpose: student.save() for the photo must not race,
+    // and one failure must not hide the others.
+    const failed = [];
+    let filesMoved = 0;
+    for (const it of items) {
+      try {
+        const r = await moveAndRefresh(it.doc, it.idField, it.urlField, targetFolder);
+        if (r.moved) filesMoved++;
+      } catch (err) {
+        console.error(`Failed to sync ${it.label} for student ${studentId}:`, err.message);
+        failed.push(it.label);
+      }
+    }
+
+    if (oldFolder && oldFolder !== targetFolder) await removeIfEmpty(oldFolder);
+
+    if (failed.length) {
+      return {
+        moved: false,
+        filesMoved,
+        failed,
+        warning: `${failed.length} of ${items.length} file(s) could not be moved to the new folder. Their links still work; use "Re-sync files" to retry.`,
+      };
+    }
+    return { moved: true, filesMoved };
+  } catch (err) {
+    console.error(`Failed to sync ImageKit files for student ${studentId}:`, err.message);
+    return { moved: false, warning: 'Could not move certificate/profile files to match the update. Use "Re-sync files" to retry.' };
+  }
+}
+
+/**
+ * Called by the admin PATCH route after Mongo has been updated.
  * @param before { name, branchName, batchName } — values before the edit
  * @param after  { name, branchName, batchName } — values after the edit
- * @returns { moved: boolean, warning?: string }
  */
 async function syncStudentCertFolder(studentId, before, after) {
   const oldFolder = buildStudentCertFolder(before.branchName, before.batchName, before.name);
   const newFolder = buildStudentCertFolder(after.branchName, after.batchName, after.name);
-
-  if (!oldFolder || !newFolder || oldFolder === newFolder) {
-    return { moved: false };
-  }
-
-  const nameUnchanged = sanitizeName(before.name) === sanitizeName(after.name);
-
-  try {
-    if (nameUnchanged) {
-      // Only batch/branch changed — relocate the whole folder in one call.
-      const newParent = newFolder.slice(0, newFolder.lastIndexOf('/'));
-      const moveResult = await imagekit.moveFolder({ sourceFolderPath: oldFolder, destinationPath: newParent });
-      const completed = moveResult?.jobId ? await waitForBulkJob(moveResult.jobId) : true;
-      if (!completed) {
-        return { moved: false, warning: "Folder move is still processing on ImageKit — links will update shortly." };
-      }
-    } else {
-      // Name changed — no folder-rename API, so move every known file individually.
-      const certificates = await Certificate.find({ student: studentId }).select('fileId');
-      const student = await Student.findById(studentId).select('profilePhotoFileId');
-      const fileIds = certificates.map(c => c.fileId).filter(Boolean);
-      if (student?.profilePhotoFileId) fileIds.push(student.profilePhotoFileId);
-
-      await Promise.all(fileIds.map(async (fileId) => {
-        try {
-          const details = await imagekit.getFileDetails(fileId);
-          if (details?.filePath) {
-            await imagekit.moveFile({ sourceFilePath: details.filePath, destinationPath: newFolder });
-          }
-        } catch (err) {
-          console.error(`Failed to move ImageKit file ${fileId} into ${newFolder}:`, err.message);
-        }
-      }));
-
-      // Clean up the now-empty old folder
-      try {
-        await imagekit.deleteFolder(oldFolder);
-      } catch (err) {
-        console.error(`Failed to remove emptied folder ${oldFolder}:`, err.message);
-      }
-    }
-
-    await refreshStoredUrls(studentId);
-    return { moved: true };
-  } catch (err) {
-    // Likely cause: the student never uploaded anything, so oldFolder never
-    // existed on ImageKit in the first place — nothing to move, not fatal.
-    console.error(`Failed to sync ImageKit folder for student ${studentId} (${oldFolder} -> ${newFolder}):`, err.message);
-    return { moved: false, warning: "Could not move certificate/profile files to match the update — old files remain in their previous folder." };
-  }
+  if (!oldFolder || !newFolder || oldFolder === newFolder) return { moved: false };
+  return resyncStudentFiles(studentId, oldFolder);
 }
 
 module.exports = syncStudentCertFolder;
+module.exports.resyncStudentFiles = resyncStudentFiles;

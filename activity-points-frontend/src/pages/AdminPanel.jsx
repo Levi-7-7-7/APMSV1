@@ -704,6 +704,17 @@ export default function AdminPanel() {
     setMoveBranchId(student.branch?._id || "");
   };
 
+  // Retry/repair: re-moves any of the student's files that are not in the
+  // folder matching their current batch/branch and refreshes stored URLs.
+  const handleResyncFiles = async (id) => {
+    try {
+      const res = await adminAxios.post(`/admin/students/${id}/resync-files`);
+      const fs = res.data.folderSync;
+      if (fs?.warning) flash(fs.warning, "error");
+      else flash(fs?.filesMoved ? `Re-synced ${fs.filesMoved} file(s)` : "Files already in the right folder");
+    } catch (err) { flash(err.response?.data?.error || "Failed to re-sync files", "error"); }
+  };
+
   const handleMoveStudent = async (e) => {
     e.preventDefault();
     const payload = {};
@@ -713,7 +724,9 @@ export default function AdminPanel() {
     try {
       const res = await adminAxios.patch(`/admin/students/${movingStudentId}`, payload);
       setStudents(p => p.map(s => s._id === movingStudentId ? res.data.student : s));
-      flash("Student moved successfully");
+      const warning = res.data.folderSync?.warning;
+      if (warning) flash(`Student moved, but: ${warning}`, "error");
+      else flash("Student moved successfully");
       setMovingStudentId(null); setMoveBatchId(""); setMoveBranchId("");
     } catch (err) { flash(err.response?.data?.error || "Failed to move student", "error"); }
   };
@@ -1376,6 +1389,7 @@ export default function AdminPanel() {
                           <td>
                             <div className="ap-table-actions">
                               <button onClick={() => startMoveStudent(s)} className="btn ap-btn sm"><ArrowRightLeft size={13}/> Move</button>
+                              <button onClick={() => handleResyncFiles(s._id)} className="btn ap-btn sm" title="Re-move this student's certificates into the folder for their current batch">Re-sync files</button>
                               <button onClick={() => handleDeleteStudent(s._id)} className="btn ap-btn sm danger"><Trash2 size={13}/> Delete</button>
                             </div>
                           </td>

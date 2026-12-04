@@ -18,6 +18,7 @@ const generateDefaultPassword = require('../utils/defaultPassword');
 const sendWelcomeEmail = require('../utils/sendWelcomeEmail');
 const deleteStudentCascade    = require('../utils/deleteStudentCascade');
 const syncStudentCertFolder   = require('../utils/syncStudentCertFolder');
+const { resyncStudentFiles }  = syncStudentCertFolder;
 const logActivity = require('../utils/activityLog');
 
 const router = express.Router();
@@ -203,6 +204,19 @@ router.patch('/students/:id', adminAuth, async (req, res) => {
       return res.status(400).json({ error: 'A student with that register number or email already exists' });
     }
     res.status(400).json({ error: err.message });
+  }
+});
+
+// ─── RE-SYNC A STUDENT'S IMAGEKIT FILES ───────────────────────────────────
+// Idempotent repair/retry: moves any of the student's certificates/profile
+// photo that are not in the folder matching their current name/batch/branch,
+// and refreshes the stored URLs in MongoDB.
+router.post('/students/:id/resync-files', adminAuth, async (req, res) => {
+  try {
+    const result = await resyncStudentFiles(req.params.id);
+    res.json({ success: true, folderSync: result });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
   }
 });
 
