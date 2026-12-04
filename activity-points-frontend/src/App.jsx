@@ -6,6 +6,7 @@ import PrivateRoute from './components/PrivateRoute';
 import TutorPrivateRoute from './components/TutorPrivateRoute';
 import AdminPrivateRoute from './components/AdminPrivateRoute';
 import StudentLayout from './layouts/StudentLayout';
+import ExitGuard from './components/ExitGuard';
 
 /* ===================== EAGER (needed for first paint / route guards) ===================== */
 import Login from './pages/Login';
@@ -52,6 +53,8 @@ function App() {
     // blank white page. See components/ErrorBoundary.jsx.
     <ErrorBoundary>
       <BrowserRouter>
+        {/* Native-style Back button: closes overlays first, then asks before exiting */}
+        <ExitGuard />
         {/* One Suspense boundary for every lazy route below — RouteLoader
             only paints a spinner if a chunk takes a while, so cached/fast
             navigations never flash a loading state. */}

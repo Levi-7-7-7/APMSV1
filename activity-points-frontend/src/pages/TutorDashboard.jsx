@@ -20,6 +20,8 @@ import UploadCSV from './UploadCSV';
 import PendingCertificates from './PendingCertificates';
 import ApprovedCertificates from './ApprovedCertificates';
 import ConfirmDialog from '../components/ConfirmDialog';
+import useBackClose from '../hooks/useBackClose';
+import { goToTab } from '../utils/appNavigation';
 import '../css/TutorDashboard.css';
 
 // The four swipeable tabs, mounted directly (side by side, in a
@@ -82,7 +84,7 @@ const TutorDashboard = () => {
   const { dragX, isDragging, currentIndex, swipeHandlers } = useSwipeNavigation(
     SWIPE_TAB_PATHS,
     location.pathname,
-    (p) => navigate(p)
+    (p) => goToTab(navigate, p)
   );
   // -1 for routes nested under /tutor/dashboard that aren't one of the
   // four swipeable tabs (e.g. Tickets, Profile, a student's detail page)
@@ -125,6 +127,7 @@ const TutorDashboard = () => {
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [avatarEnlarged, setAvatarEnlarged] = useState(false);
+  useBackClose(avatarEnlarged, () => setAvatarEnlarged(false));
 
   // Pages cache their fetched data (see src/utils/pageDataCache.js) instead
   // of re-fetching every time they remount from a tab switch. Bumping
@@ -324,7 +327,7 @@ const TutorDashboard = () => {
     localStorage.removeItem('tutorName');
     localStorage.removeItem('tutorFirstTimePasswordSet');
     clearAllOfflineCaches();
-    navigate('/'); // redirect to login
+    navigate('/', { replace: true }); // redirect to login
   };
 
   // Logout button -> open the in-app confirmation dialog (no browser popup)

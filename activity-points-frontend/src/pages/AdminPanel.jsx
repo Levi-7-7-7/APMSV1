@@ -8,6 +8,7 @@ import {
   History, Filter, ChevronLeft, ChevronRight, MoreVertical, Camera, Loader2, X, MessageSquare, Bell, Palette
 } from "lucide-react";
 import PhotoCropModal from "../components/PhotoCropModal";
+import useBackClose from "../hooks/useBackClose";
 import ProfileCompletionRing from "../components/ProfileCompletionRing";
 import ProfileCompletionHint from "../components/ProfileCompletionHint";
 import AppearanceSettings from "./AppearanceSettings";
@@ -82,7 +83,7 @@ export default function AdminPanel() {
     localStorage.removeItem("adminToken");
     localStorage.removeItem("adminEmail");
     clearAllOfflineCaches();
-    navigate("/");
+    navigate("/", { replace: true });
   };
 
   // Logout button -> open the in-app confirmation dialog (no browser popup)
@@ -337,6 +338,10 @@ export default function AdminPanel() {
   const [movingStudentId, setMovingStudentId] = useState(null);
   const [moveBatchId, setMoveBatchId]   = useState("");
   const [moveBranchId, setMoveBranchId] = useState("");
+  // True while the move request is in flight (DB update + moving the
+  // student's certificate files between folders can take several seconds).
+  const [movingInProgress, setMovingInProgress] = useState(false);
+  const [moveElapsed, setMoveElapsed] = useState(0);
 
   // Batch delete (students who have passed out, or any batch being cleared out)
   const [batchDeleteBatchId, setBatchDeleteBatchId] = useState("");
@@ -524,8 +529,27 @@ export default function AdminPanel() {
     return "none";
   };
 
+  // ── Generic progress overlay for slow admin actions ──
+  // runBusy(title, stages, fn): shows a blocking overlay with a moving bar,
+  // the current stage and elapsed seconds while fn() runs, then hides it.
+  // `stages` is [{ until: seconds, text }]; the last entry applies after.
+  const [busyTask, setBusyTask] = useState(null);   // { title, stages }
+  const [busyElapsed, setBusyElapsed] = useState(0);
+  const runBusy = async (title, stages, fn) => {
+    setBusyTask({ title, stages });
+    try { return await fn(); } finally { setBusyTask(null); }
+  };
+  const SAVING = [{ until: 999, text: "Saving changes" }];
+  const busy = (title, stages, fn) => (...args) => runBusy(title, stages, () => fn(...args));
+  useEffect(() => {
+    if (!busyTask) { setBusyElapsed(0); return undefined; }
+    const t0 = Date.now();
+    const timer = setInterval(() => setBusyElapsed(Math.floor((Date.now() - t0) / 1000)), 500);
+    return () => clearInterval(timer);
+  }, [busyTask]);
+
   // ── TUTORS ──
-  const handleTutorCreate = async (e) => {
+  const handleTutorCreate_ = async (e) => {
     e.preventDefault();
     if (tutorForm.role === "tutor" && (!tutorForm.batchId || !tutorForm.branchId)) {
       return flash("A tutor needs both a batch and a branch selected", "error");
@@ -540,8 +564,9 @@ export default function AdminPanel() {
       flash("Tutor created successfully");
     } catch (err) { flash(err.response?.data?.error || "Failed to create tutor", "error"); }
   };
+  const handleTutorCreate = busy("Creating tutor…", SAVING, handleTutorCreate_);
 
-  const handleCsvUpload = async (e) => {
+  const handleCsvUpload_ = async (e) => {
     e.preventDefault();
     const file = tutorCsvRef.current?.files?.[0];
     if (!file) return flash("Select a CSV file first", "error");
@@ -555,17 +580,20 @@ export default function AdminPanel() {
       fetchTutors();
     } catch (err) { flash(err.response?.data?.error || "CSV upload failed", "error"); }
   };
+  const handleCsvUpload = busy("Uploading CSV…", [{ until: 4, text: "Uploading file" }, { until: 999, text: "Processing rows" }], handleCsvUpload_);
 
   const handleDeleteTutor = async (id) => {
     if (!window.confirm("Delete this tutor?")) return;
-    try {
-      await adminAxios.delete(`/admin/tutors/${id}`);
-      setTutors(p => p.filter(t => t._id !== id)); flash("Tutor deleted");
-    } catch { flash("Failed to delete tutor", "error"); }
+    await runBusy("Deleting tutor…", [{ until: 99, text: "Removing tutor account" }], async () => {
+      try {
+        await adminAxios.delete(`/admin/tutors/${id}`);
+        setTutors(p => p.filter(t => t._id !== id)); flash("Tutor deleted");
+      } catch { flash("Failed to delete tutor", "error"); }
+    });
   };
 
   // ── ADMINS ──
-  const handleAdminCreate = async (e) => {
+  const handleAdminCreate_ = async (e) => {
     e.preventDefault();
     if (adminForm.password.length < 8) return flash("Password must be at least 8 characters", "error");
     try {
@@ -575,6 +603,7 @@ export default function AdminPanel() {
       flash("Admin created successfully");
     } catch (err) { flash(err.response?.data?.error || "Failed to create admin", "error"); }
   };
+  const handleAdminCreate = busy("Creating admin…", SAVING, handleAdminCreate_);
 
   const handleDeleteAdmin = async (id, email) => {
     const isSelf = id === currentAdminId;
@@ -582,15 +611,18 @@ export default function AdminPanel() {
       ? `This is YOUR OWN account (${email}) — deleting it will log you out immediately. Continue?`
       : `Delete admin ${email}?`;
     if (!window.confirm(warning)) return;
-    try {
-      await adminAxios.delete(`/admin/auth/admins/${id}`);
-      setAdmins(p => p.filter(a => a._id !== id));
-      flash("Admin deleted");
-      if (isSelf) performLogout();
-    } catch (err) { flash(err.response?.data?.error || "Failed to delete admin", "error"); }
+    const done = await runBusy("Deleting admin…", [{ until: 99, text: "Removing admin account" }], async () => {
+      try {
+        await adminAxios.delete(`/admin/auth/admins/${id}`);
+        setAdmins(p => p.filter(a => a._id !== id));
+        flash("Admin deleted");
+        return true;
+      } catch (err) { flash(err.response?.data?.error || "Failed to delete admin", "error"); return false; }
+    });
+    if (done && isSelf) performLogout();
   };
 
-  const handleAssign = async (e) => {
+  const handleAssign_ = async (e) => {
     e.preventDefault();
     if (!assignTutorId) return flash("Select a tutor", "error");
     const payload = {};
@@ -605,6 +637,7 @@ export default function AdminPanel() {
       fetchTutors();
     } catch (err) { flash(err.response?.data?.error || "Failed to assign", "error"); }
   };
+  const handleAssign = busy("Updating tutor…", SAVING, handleAssign_);
 
   // ── STUDENTS ──
   const fetchStudents = async (overrides = {}) => {
@@ -622,7 +655,7 @@ export default function AdminPanel() {
     } catch { flash("Failed to fetch students", "error"); }
   };
 
-  const handleAddStudent = async (e) => {
+  const handleAddStudent_ = async (e) => {
     e.preventDefault();
     setCreatedStudentPassword("");
     setStudentWelcomeEmailSent(false);
@@ -635,14 +668,21 @@ export default function AdminPanel() {
       fetchStudents();
     } catch (err) { flash(err.response?.data?.error || "Failed to add student", "error"); }
   };
+  const handleAddStudent = busy("Adding student…", SAVING, handleAddStudent_);
 
   const handleDeleteStudent = async (id) => {
     if (!window.confirm("Delete this student? This also removes their uploaded certificates and profile photo permanently.")) return;
-    try {
-      await adminAxios.delete(`/admin/students/${id}`);
-      setStudents(p => p.filter(s => s._id !== id));
-      flash("Student deleted");
-    } catch (err) { flash(err.response?.data?.error || "Failed to delete student", "error"); }
+    await runBusy("Deleting student…", [
+      { until: 3, text: "Removing student record" },
+      { until: 8, text: "Deleting certificates and photos from the file server" },
+      { until: 999, text: "Still working — this can take a little longer" },
+    ], async () => {
+      try {
+        await adminAxios.delete(`/admin/students/${id}`);
+        setStudents(p => p.filter(s => s._id !== id));
+        flash("Student deleted");
+      } catch (err) { flash(err.response?.data?.error || "Failed to delete student", "error"); }
+    });
   };
 
   // A batch name is expected to look like "2022-2026" — treat it as passed
@@ -684,19 +724,41 @@ export default function AdminPanel() {
     )) return;
 
     setBatchDeleting(true);
-    try {
-      const params = {};
-      if (batchDeleteBranchId) params.branch = batchDeleteBranchId;
-      const res = await adminAxios.delete(`/admin/batches/${batchDeleteBatchId}/students`, { params });
-      flash(res.data.message || "Batch students deleted");
-      setBatchDeleteBatchId(""); setBatchDeleteBranchId(""); setBatchDeletePreviewCount(null);
-      fetchStudents();
-    } catch (err) {
-      flash(err.response?.data?.error || "Batch delete failed", "error");
-    } finally {
-      setBatchDeleting(false);
-    }
+    await runBusy(`Deleting ${batchDeletePreviewCount ?? ""} student(s)…`.replace("  "," "), [
+      { until: 4, text: "Removing student records" },
+      { until: 15, text: "Deleting certificates, photos and folders from the file server" },
+      { until: 999, text: "Still working — large batches take a while. Please don't close the app." },
+    ], async () => {
+      try {
+        const params = {};
+        if (batchDeleteBranchId) params.branch = batchDeleteBranchId;
+        const res = await adminAxios.delete(`/admin/batches/${batchDeleteBatchId}/students`, { params });
+        flash(res.data.message || "Batch students deleted");
+        setBatchDeleteBatchId(""); setBatchDeleteBranchId(""); setBatchDeletePreviewCount(null);
+        fetchStudents();
+      } catch (err) {
+        flash(err.response?.data?.error || "Batch delete failed", "error");
+      } finally {
+        setBatchDeleting(false);
+      }
+    });
   };
+
+  // Ticks once a second while a move is running so the progress overlay can
+  // show the stage and elapsed time instead of looking frozen.
+  useEffect(() => {
+    if (!movingInProgress) { setMoveElapsed(0); return undefined; }
+    const t0 = Date.now();
+    const timer = setInterval(() => setMoveElapsed(Math.floor((Date.now() - t0) / 1000)), 500);
+    return () => clearInterval(timer);
+  }, [movingInProgress]);
+
+  // Phone Back button: close the photo viewer / move dialog first, then step
+  // out of an open section back to the dashboard (and only after that does
+  // Back reach the app-level "Exit app?" prompt).
+  useBackClose(Boolean(viewerPhoto), () => setViewerPhoto(null));
+  useBackClose(Boolean(movingStudentId), () => { if (!movingInProgress) setMovingStudentId(null); });
+  useBackClose(tab !== null, () => setTab(null));
 
   const startMoveStudent = (student) => {
     setMovingStudentId(student._id);
@@ -707,12 +769,17 @@ export default function AdminPanel() {
   // Retry/repair: re-moves any of the student's files that are not in the
   // folder matching their current batch/branch and refreshes stored URLs.
   const handleResyncFiles = async (id) => {
-    try {
-      const res = await adminAxios.post(`/admin/students/${id}/resync-files`);
-      const fs = res.data.folderSync;
-      if (fs?.warning) flash(fs.warning, "error");
-      else flash(fs?.filesMoved ? `Re-synced ${fs.filesMoved} file(s)` : "Files already in the right folder");
-    } catch (err) { flash(err.response?.data?.error || "Failed to re-sync files", "error"); }
+    await runBusy("Re-syncing files…", [
+      { until: 4, text: "Checking the student's certificate folders" },
+      { until: 999, text: "Moving files to the right folder" },
+    ], async () => {
+      try {
+        const res = await adminAxios.post(`/admin/students/${id}/resync-files`);
+        const fs = res.data.folderSync;
+        if (fs?.warning) flash(fs.warning, "error");
+        else flash(fs?.filesMoved ? `Re-synced ${fs.filesMoved} file(s)` : "Files already in the right folder");
+      } catch (err) { flash(err.response?.data?.error || "Failed to re-sync files", "error"); }
+    });
   };
 
   const handleMoveStudent = async (e) => {
@@ -721,6 +788,8 @@ export default function AdminPanel() {
     if (moveBatchId)  payload.batchId  = moveBatchId;
     if (moveBranchId) payload.branchId = moveBranchId;
     if (!payload.batchId && !payload.branchId) return flash("Select a batch and/or branch", "error");
+    if (movingInProgress) return;
+    setMovingInProgress(true);
     try {
       const res = await adminAxios.patch(`/admin/students/${movingStudentId}`, payload);
       setStudents(p => p.map(s => s._id === movingStudentId ? res.data.student : s));
@@ -728,45 +797,53 @@ export default function AdminPanel() {
       if (warning) flash(`Student moved, but: ${warning}`, "error");
       else flash("Student moved successfully");
       setMovingStudentId(null); setMoveBatchId(""); setMoveBranchId("");
-    } catch (err) { flash(err.response?.data?.error || "Failed to move student", "error"); }
+    } catch (err) {
+      flash(err.response?.data?.error || "Failed to move student", "error");
+    } finally {
+      setMovingInProgress(false);
+    }
   };
 
   // ── BATCHES ──
-  const handleAddBatch = async (e) => {
+  const handleAddBatch_ = async (e) => {
     e.preventDefault();
     try {
       const res = await adminAxios.post("/admin/batches", { name: batchName.trim() });
       setBatches(p => [res.data.batch, ...p]); setBatchName(""); flash("Batch added");
     } catch (err) { flash(err.response?.data?.error || "Failed to add batch", "error"); }
   };
+  const handleAddBatch = busy("Adding batch…", SAVING, handleAddBatch_);
 
-  const handleDeleteBatch = async (id) => {
+  const handleDeleteBatch_ = async (id) => {
     if (!window.confirm("Delete this batch?")) return;
     try {
       await adminAxios.delete(`/admin/batches/${id}`);
       setBatches(p => p.filter(b => b._id !== id)); flash("Batch deleted");
     } catch { flash("Failed to delete batch", "error"); }
   };
+  const handleDeleteBatch = busy("Deleting batch…", SAVING, handleDeleteBatch_);
 
   // ── BRANCHES ──
-  const handleAddBranch = async (e) => {
+  const handleAddBranch_ = async (e) => {
     e.preventDefault();
     try {
       const res = await adminAxios.post("/admin/branches", { name: branchName.trim() });
       setBranches(p => [res.data.branch, ...p]); setBranchName(""); flash("Branch added");
     } catch (err) { flash(err.response?.data?.error || "Failed to add branch", "error"); }
   };
+  const handleAddBranch = busy("Adding branch…", SAVING, handleAddBranch_);
 
-  const handleDeleteBranch = async (id) => {
+  const handleDeleteBranch_ = async (id) => {
     if (!window.confirm("Delete this branch?")) return;
     try {
       await adminAxios.delete(`/admin/branches/${id}`);
       setBranches(p => p.filter(b => b._id !== id)); flash("Branch deleted");
     } catch { flash("Failed to delete branch", "error"); }
   };
+  const handleDeleteBranch = busy("Deleting branch…", SAVING, handleDeleteBranch_);
 
   // ── CATEGORIES ──
-  const handleSaveCategory = async (e) => {
+  const handleSaveCategory_ = async (e) => {
     e.preventDefault();
     const payload = { ...categoryForm, maxPoints: categoryForm.maxPoints ? Number(categoryForm.maxPoints) : undefined };
     try {
@@ -781,16 +858,18 @@ export default function AdminPanel() {
       setCategoryForm({ name: "", description: "", maxPoints: "", minDuration: "" });
     } catch (err) { flash(err.response?.data?.error || "Failed to save category", "error"); }
   };
+  const handleSaveCategory = busy("Saving category…", SAVING, handleSaveCategory_);
 
-  const handleDeleteCategory = async (id) => {
+  const handleDeleteCategory_ = async (id) => {
     if (!window.confirm("Delete this category?")) return;
     try {
       await adminAxios.delete(`/admin/categories/${id}`);
       setCategories(p => p.filter(c => c._id !== id)); flash("Category deleted");
     } catch { flash("Failed to delete", "error"); }
   };
+  const handleDeleteCategory = busy("Deleting category…", SAVING, handleDeleteCategory_);
 
-  const handleAddSub = async (catId) => {
+  const handleAddSub_ = async (catId) => {
     if (!newSub.name || !newSub.points) return flash("Subcategory name + points required", "error");
     try {
       const res = await adminAxios.post(`/admin/categories/${catId}/subcategory`, { name: newSub.name, points: Number(newSub.points) });
@@ -800,13 +879,14 @@ export default function AdminPanel() {
       flash("Subcategory added");
     } catch (err) { flash(err.response?.data?.error || "Failed", "error"); }
   };
+  const handleAddSub = busy("Adding subcategory…", SAVING, handleAddSub_);
 
   const handleOpenAddSub = (catId) => {
     setNewSub({ name: "", points: "" });
     setAddingSubCatId(prev => (prev === catId ? null : catId));
   };
 
-  const handleDeleteSub = async (catId, subId) => {
+  const handleDeleteSub_ = async (catId, subId) => {
     if (!window.confirm("Remove this subcategory?")) return;
     try {
       await adminAxios.delete(`/admin/categories/${catId}/subcategory/${subId}`);
@@ -814,13 +894,14 @@ export default function AdminPanel() {
       flash("Subcategory removed");
     } catch { flash("Failed to remove subcategory", "error"); }
   };
+  const handleDeleteSub = busy("Removing subcategory…", SAVING, handleDeleteSub_);
 
   const handleEditSubOpen = (cat, sub) => {
     setEditingSub({ catId: cat._id, subId: sub._id });
     setEditSubForm({ name: sub.name, points: sub.fixedPoints != null ? String(sub.fixedPoints) : "" });
   };
 
-  const handleEditSubSave = async () => {
+  const handleEditSubSave_ = async () => {
     if (!editingSub) return;
     const { catId, subId } = editingSub;
     try {
@@ -831,8 +912,9 @@ export default function AdminPanel() {
       flash("Subcategory updated");
     } catch (err) { flash(err.response?.data?.error || "Failed to update subcategory", "error"); }
   };
+  const handleEditSubSave = busy("Saving subcategory…", SAVING, handleEditSubSave_);
 
-  const handleAddLevel = async () => {
+  const handleAddLevel_ = async () => {
     if (!managingLevelsCat || !managingLevelsSub) return;
     if (!newLevel.name.trim()) return flash("Level name required", "error");
     const prizes = newLevel.prizes.filter(p => p.points !== "").map(p => ({ type: p.type, points: Number(p.points) }));
@@ -843,8 +925,9 @@ export default function AdminPanel() {
       flash("Level added");
     } catch (err) { flash(err.response?.data?.error || "Failed to add level", "error"); }
   };
+  const handleAddLevel = busy("Adding level…", SAVING, handleAddLevel_);
 
-  const handleDeleteLevel = async (catId, subId, levelName) => {
+  const handleDeleteLevel_ = async (catId, subId, levelName) => {
     if (!window.confirm(`Remove level "${levelName}"?`)) return;
     try {
       const res = await adminAxios.delete(`/admin/categories/${catId}/subcategory/${subId}/level/${encodeURIComponent(levelName)}`);
@@ -852,6 +935,7 @@ export default function AdminPanel() {
       flash("Level removed");
     } catch (err) { flash(err.response?.data?.error || "Failed to remove level", "error"); }
   };
+  const handleDeleteLevel = busy("Removing level…", SAVING, handleDeleteLevel_);
 
   const handleEditLevelOpen = (level) => {
     setEditingLevelName(level.name);
@@ -867,7 +951,7 @@ export default function AdminPanel() {
     });
   };
 
-  const handleEditLevelSave = async (catId, subId) => {
+  const handleEditLevelSave_ = async (catId, subId) => {
     if (!editingLevelName) return;
     if (!editLevelForm.name.trim()) return flash("Level name required", "error");
     const prizes = editLevelForm.prizes.filter(p => p.points !== "").map(p => ({ type: p.type, points: Number(p.points) }));
@@ -882,6 +966,7 @@ export default function AdminPanel() {
       flash("Level updated");
     } catch (err) { flash(err.response?.data?.error || "Failed to update level", "error"); }
   };
+  const handleEditLevelSave = busy("Saving level…", SAVING, handleEditLevelSave_);
 
   const exportExcel = () => {
     const ws = XLSX.utils.json_to_sheet(tutors.map(t => ({ Name: t.name, Email: t.email, Batch: t.batch?.name || "", Branch: t.branch?.name || "" })));
@@ -1237,7 +1322,7 @@ export default function AdminPanel() {
                 <div className="ap-card-body">
                   <form
                     className="ap-form"
-                    onSubmit={e => { e.preventDefault(); fetchStudents(); }}
+                    onSubmit={e => { e.preventDefault(); runBusy("Searching students…", [{ until: 999, text: "Loading results" }], () => fetchStudents()); }}
                   >
                     <div className="ap-field">
                       <label>Search (name / register number / email)</label>
@@ -1330,8 +1415,8 @@ export default function AdminPanel() {
 
             {/* Move student modal — overlay so it's visible regardless of scroll position */}
             {movingStudentId && (
-              <div className="ap-modal-overlay" onClick={() => setMovingStudentId(null)}>
-                <div className="ap-modal-panel" onClick={e => e.stopPropagation()}>
+              <div className="ap-modal-overlay" onClick={() => { if (!movingInProgress) setMovingStudentId(null); }}>
+                <div className="ap-modal-panel" onClick={e => e.stopPropagation()} aria-busy={movingInProgress}>
                   <h3><ArrowRightLeft size={16}/> Move {students.find(s => s._id === movingStudentId)?.name || "Student"}</h3>
                   <p style={{ fontSize: "0.82rem", color: "var(--ap-muted)", margin: "0.25rem 0 1rem" }}>
                     Choose a new batch and/or branch. Leave either as "No change" to keep it as-is.
@@ -1339,23 +1424,39 @@ export default function AdminPanel() {
                   <form onSubmit={handleMoveStudent} className="ap-form">
                     <div className="ap-field">
                       <label>Batch</label>
-                      <select className="ap-select" value={moveBatchId} onChange={e => setMoveBatchId(e.target.value)}>
+                      <select className="ap-select" disabled={movingInProgress} value={moveBatchId} onChange={e => setMoveBatchId(e.target.value)}>
                         <option value="">No change</option>
                         {batches.map(b => <option key={b._id} value={b._id}>{b.name}</option>)}
                       </select>
                     </div>
                     <div className="ap-field">
                       <label>Branch</label>
-                      <select className="ap-select" value={moveBranchId} onChange={e => setMoveBranchId(e.target.value)}>
+                      <select className="ap-select" disabled={movingInProgress} value={moveBranchId} onChange={e => setMoveBranchId(e.target.value)}>
                         <option value="">No change</option>
                         {branches.map(br => <option key={br._id} value={br._id}>{br.name}</option>)}
                       </select>
                     </div>
                     <div className="ap-modal-actions">
-                      <button type="button" className="btn ap-btn" onClick={() => setMovingStudentId(null)}>Cancel</button>
-                      <button className="btn-primary ap-btn" type="submit">Move Student</button>
+                      <button type="button" className="btn ap-btn" disabled={movingInProgress} onClick={() => setMovingStudentId(null)}>Cancel</button>
+                      <button className="btn-primary ap-btn" type="submit" disabled={movingInProgress}>
+                        {movingInProgress ? <><Loader2 size={15} className="icon-spin" /> Moving…</> : "Move Student"}
+                      </button>
                     </div>
                   </form>
+
+                  {movingInProgress && (
+                    <div className="ap-progress-cover" role="status" aria-live="polite">
+                      <Loader2 size={30} className="icon-spin ap-progress-icon" />
+                      <strong>Moving student…</strong>
+                      <span className="ap-progress-stage">
+                        {moveElapsed < 3 ? "Updating student record"
+                          : moveElapsed < 8 ? "Moving certificate files to the new folder"
+                          : "Still working — large uploads take a little longer"}
+                      </span>
+                      <div className="ap-progress-bar"><span /></div>
+                      <span className="ap-progress-note">Please keep this screen open · {moveElapsed}s</span>
+                    </div>
+                  )}
                 </div>
               </div>
             )}
@@ -2085,6 +2186,21 @@ export default function AdminPanel() {
         )}
 
       </div>
+
+      {/* Blocking progress overlay for slow actions (delete, re-sync, …) */}
+      {busyTask && (
+        <div className="ap-busy-overlay" role="status" aria-live="polite" aria-busy="true">
+          <div className="ap-busy-card">
+            <Loader2 size={32} className="icon-spin ap-progress-icon" />
+            <strong>{busyTask.title}</strong>
+            <span className="ap-progress-stage">
+              {(busyTask.stages.find(st => busyElapsed < st.until) || busyTask.stages[busyTask.stages.length - 1]).text}
+            </span>
+            <div className="ap-progress-bar"><span /></div>
+            <span className="ap-progress-note">Please keep this screen open · {busyElapsed}s</span>
+          </div>
+        </div>
+      )}
 
       {/* Crop tool shown before confirming a newly picked admin photo */}
       <PhotoCropModal

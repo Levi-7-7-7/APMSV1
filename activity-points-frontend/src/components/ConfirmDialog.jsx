@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import useBackClose from '../hooks/useBackClose';
 import '../css/ConfirmDialog.css';
 
 /**
@@ -30,6 +31,9 @@ export default function ConfirmDialog({
   onConfirm,
   onCancel,
 }) {
+  // Phone Back button = Cancel (ignored while the action is running)
+  useBackClose(open, () => { if (!loading) onCancel?.(); });
+
   const cancelRef = useRef(null);
   const confirmRef = useRef(null);
 

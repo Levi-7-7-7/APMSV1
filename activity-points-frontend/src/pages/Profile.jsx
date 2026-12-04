@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import useBackClose from '../hooks/useBackClose';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -55,6 +56,7 @@ export default function Profile() {
 
   // Full-screen tap-to-enlarge viewer (matches native app's photo viewer)
   const [viewerImage, setViewerImage] = useState(null);
+  useBackClose(Boolean(viewerImage), () => setViewerImage(null));
 
   // Fetch student profile, assigned tutor, and HOD/Principal together.
   // Reuses cached data on a plain remount (e.g. swiping/navigating back to

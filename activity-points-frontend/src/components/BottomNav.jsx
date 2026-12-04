@@ -1,6 +1,7 @@
 import React from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Upload, FileText, LayoutDashboard } from 'lucide-react';
+import { goToTab } from '../utils/appNavigation';
 
 const navItems = [
   { id: 'dashboard', icon: LayoutDashboard, label: 'Dashboard', path: '/student' },
@@ -24,7 +25,7 @@ export default function BottomNav({ progress, isDragging } = {}) {
       {navItems.map(({ id, icon: Icon, label, path }) => (
         <button
           key={id}
-          onClick={() => navigate(path)}
+          onClick={() => { if (pathname !== path) goToTab(navigate, path); }}
           className={`student-nav-btn ${pathname === path ? 'active' : ''}`}
           type="button"
           aria-label={label}

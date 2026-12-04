@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
+import useBackClose from '../hooks/useBackClose';
 import { createPortal } from 'react-dom';
 import { Loader2, X, ZoomIn, RotateCcw } from 'lucide-react';
 import '../css/ImageCropModal.css';
@@ -54,6 +55,8 @@ export default function ImageCropModal({
   outputQuality = 0.92,
   outputName = 'cropped.jpg',
 }) {
+  // Phone Back button dismisses the crop screen (unless an upload is running)
+  useBackClose(Boolean(file), () => { if (!busy) onCancel?.(); });
   const lockCropBox = Boolean(aspectRatio);
   const [imgUrl, setImgUrl] = useState(null);
   const [imgSize, setImgSize] = useState(null);

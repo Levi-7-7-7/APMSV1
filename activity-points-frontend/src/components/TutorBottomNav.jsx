@@ -1,5 +1,6 @@
 import React from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
+import { goToTab } from '../utils/appNavigation';
 import { Users, FileUp, ListChecks, BookOpen } from 'lucide-react';
 
 const navItems = [
@@ -14,6 +15,7 @@ const navItems = [
 // swipe in progress rather than only jumping once the route settles.
 export default function TutorBottomNav({ activeTab, pendingCount = 0, progress, isDragging }) {
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const hasIndicator = typeof progress === 'number';
 
   return (
@@ -21,7 +23,7 @@ export default function TutorBottomNav({ activeTab, pendingCount = 0, progress, 
       {navItems.map(({ id, icon: Icon, label, path }) => (
         <button
           key={id}
-          onClick={() => navigate(path)}
+          onClick={() => { if (pathname !== path) goToTab(navigate, path); }}
           className={`tutor-nav-btn ${activeTab === id ? 'active' : ''}`}
           type="button"
         >

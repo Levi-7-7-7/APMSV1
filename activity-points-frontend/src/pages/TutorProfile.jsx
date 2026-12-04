@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import useBackClose from '../hooks/useBackClose';
 import { createPortal } from 'react-dom';
 import { useNavigate, useOutletContext } from 'react-router-dom';
 import {
@@ -61,6 +62,7 @@ export default function TutorProfile() {
 
   // Tap-to-enlarge photo viewer
   const [viewerImage, setViewerImage] = useState(null);
+  useBackClose(Boolean(viewerImage), () => setViewerImage(null));
 
   // Fetch tutor profile + student count (mirrors TutorProfileScreen.tsx).
   // Reuses cached data on a plain remount (e.g. navigating back to this

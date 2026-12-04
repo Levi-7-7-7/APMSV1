@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import useBackClose from '../hooks/useBackClose';
 import { createPortal } from 'react-dom';
 import { Loader2, Award, Eye, RotateCcw, ChevronLeft, ChevronRight, CheckCircle2 } from 'lucide-react';
 import tutorAxios from '../api/tutorAxios';
@@ -21,6 +22,7 @@ export default function ApprovedCertificates() {
   const [modalFile, setModalFile]       = useState('');
   const [revertingId, setRevertingId]   = useState(null);
   const [confirmId, setConfirmId]       = useState(null);
+  useBackClose(Boolean(confirmId), () => setConfirmId(null));
 
   // Which student's approved certificates are currently open. null = show
   // the student list (grouped, same chat-list style as Pending Certificates)

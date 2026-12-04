@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useMemo } from 'react';
+import useBackClose from '../hooks/useBackClose';
 import { createPortal } from 'react-dom';
 import { useParams, useNavigate } from 'react-router-dom';
 import tutorAxios from '../api/tutorAxios';
@@ -20,6 +21,7 @@ const StudentDetails = () => {
   const [modalFile, setModalFile]       = useState('');
   const [deleting, setDeleting]         = useState(false);
   const [avatarExpanded, setAvatarExpanded] = useState(false);
+  useBackClose(avatarExpanded, () => setAvatarExpanded(false));
 
   useEffect(() => {
     const fetchData = async () => {

@@ -7,6 +7,7 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { X, Download, Loader2, ExternalLink, AlertTriangle } from 'lucide-react';
+import useBackClose from '../hooks/useBackClose';
 
 const MIN_SCALE = 1;
 const MAX_SCALE = 4;
@@ -60,6 +61,9 @@ function midpoint(t1, t2) {
 
 export default function CertModal({ url, fileName = 'certificate', onClose }) {
   const pdf = isPdf(url);
+
+  // Phone Back button closes the viewer first (instead of leaving the page)
+  useBackClose(true, onClose);
 
   // Tracks whether the preview actually rendered something. Images report
   // this reliably via onLoad/onError. Iframes don't — a blocked/failed

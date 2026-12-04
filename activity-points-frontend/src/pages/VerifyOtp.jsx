@@ -56,7 +56,7 @@ export default function OtpVerificationPage() {
       });
       localStorage.setItem('token', res.data.token);
       localStorage.setItem('role', 'student');
-      navigate('/student');
+      navigate('/student', { replace: true });
     } catch (err) {
       setError(err.response?.data?.error || err.response?.data?.message || 'OTP verification failed');
     } finally {

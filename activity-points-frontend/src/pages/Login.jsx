@@ -117,7 +117,7 @@ export default function Login() {
         // the fresh firstTimePasswordSet/photo/certificate state.
         clearAllOfflineCaches();
         setSuccess(res.data.message || 'Login successful');
-        navigate('/student');
+        navigate('/student', { replace: true });
 
       } else if (role === 'tutor') {
         const res = await axiosInstance.post('/tutors/login', { email: identifier, password });
@@ -131,7 +131,7 @@ export default function Login() {
         localStorage.setItem('tutorBranch', JSON.stringify(res.data.tutor?.branch || null));
         localStorage.setItem('tutorFirstTimePasswordSet', String(!!res.data.tutor?.firstTimePasswordSet));
         setSuccess(res.data.message || 'Login successful');
-        navigate('/tutor/dashboard/students');
+        navigate('/tutor/dashboard/students', { replace: true });
 
       } else if (role === 'admin') {
         const res = await adminAxios.post('/admin/auth/login', { email: identifier, password });
@@ -139,7 +139,7 @@ export default function Login() {
         localStorage.setItem('adminToken', res.data.token);
         localStorage.setItem('role', 'admin');
         setSuccess('Admin login successful');
-        navigate('/admin');
+        navigate('/admin', { replace: true });
       }
     } catch (err) {
       setError(err.response?.data?.error || err.message || 'Login failed. Please check your credentials.');

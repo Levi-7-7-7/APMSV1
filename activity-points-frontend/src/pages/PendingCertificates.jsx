@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import useBackClose from '../hooks/useBackClose';
 import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import { Loader2, Award, Eye, AlertCircle, X, Edit2, Check, ChevronLeft, ChevronRight, Clock } from 'lucide-react';
@@ -41,11 +42,13 @@ const PendingCertificates = () => {
 
   // Reject modal state
   const [rejectingCert, setRejectingCert] = useState(null);
+  useBackClose(Boolean(rejectingCert), () => setRejectingCert(null));
   const [rejectReason, setRejectReason]   = useState('');
   const [rejectError, setRejectError]     = useState('');
 
   // Edit category/subcategory/level modal state
   const [editingCert, setEditingCert]     = useState(null);
+  useBackClose(Boolean(editingCert), () => setEditingCert(null));
   const [editCatId, setEditCatId]         = useState('');
   const [editSubcat, setEditSubcat]       = useState('');
   const [editLevel, setEditLevel]         = useState('');
