@@ -2033,3 +2033,18 @@ textarea:focus {
   .sv-student { flex-wrap: wrap; }
   .sv-student-actions { width: 100%; justify-content: flex-start; }
 }
+
+/* Fix: the global mobile `.ap-btn { width: 100% }` made the Search/Find button
+   swallow the whole search bar. Keep the input flexible and the button compact. */
+.sv-searchbar > svg { flex-shrink: 0; }
+.sv-searchbar > .ap-input { flex: 1 1 0; width: auto; min-width: 0; }
+.sv-searchbar > .ap-btn {
+  flex: 0 0 auto;
+  width: auto;
+  min-height: 38px;
+  padding: 0.45rem 1rem;
+}
+@media (max-width: 640px) {
+  .sv-searchbar > .ap-btn { padding: 0.45rem 0.8rem; }
+  .sv-student-actions .ap-btn { width: auto; }
+}
