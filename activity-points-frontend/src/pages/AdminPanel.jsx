@@ -316,7 +316,7 @@ export default function AdminPanel() {
 
   const flash = (text, type = "success") => {
     setMsg(text); setMsgType(type);
-    setTimeout(() => setMsg(""), 4000);
+    setTimeout(() => setMsg(""), type === "error" ? 9000 : 4000);
   };
 
   const [tutors, setTutors]         = useState([]);
