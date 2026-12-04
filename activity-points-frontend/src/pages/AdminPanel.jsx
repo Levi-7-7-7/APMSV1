@@ -61,7 +61,7 @@ const ACTIONS_BY_ACTOR = {
   admin: [
     "admin_login", "admin_profile_photo_updated", "admin_profile_photo_deleted", "admin_created", "admin_deleted",
     "student_created", "student_updated", "student_deleted",
-    "tutor_created", "tutor_deleted", "tutor_assigned", "tutors_bulk_uploaded",
+    "tutor_created", "tutor_deleted", "tutor_assigned", "tutor_renamed", "tutors_bulk_uploaded",
     "batch_created", "batch_deleted", "batch_students_deleted",
     "branch_created", "branch_deleted",
     "category_created", "category_updated", "category_deleted",
@@ -356,6 +356,8 @@ export default function AdminPanel() {
   const [admins, setAdmins] = useState([]);
   const [adminForm, setAdminForm] = useState({ email: "", password: "" });
 
+  const [editingTutorId, setEditingTutorId] = useState(null);
+  const [editTutorName,  setEditTutorName]  = useState("");
   const [assignTutorId,  setAssignTutorId]  = useState("");
   const [assignBatchId,  setAssignBatchId]  = useState("");
   const [assignBranchId, setAssignBranchId] = useState("");
@@ -582,6 +584,20 @@ export default function AdminPanel() {
     } catch (err) { flash(err.response?.data?.error || "CSV upload failed", "error"); }
   };
   const handleCsvUpload = busy("Uploading CSV…", [{ until: 4, text: "Uploading file" }, { until: 999, text: "Processing rows" }], handleCsvUpload_);
+
+  const handleTutorRename_ = async (id) => {
+    const name = editTutorName.trim().replace(/\s+/g, " ");
+    if (!name) return flash("Name cannot be empty", "error");
+    const current = tutors.find(t => t._id === id);
+    if (current && current.name === name) { setEditingTutorId(null); return; }
+    try {
+      const res = await adminAxios.patch(`/admin/tutors/${id}/name`, { name });
+      setTutors(p => p.map(t => t._id === id ? { ...t, ...res.data.tutor } : t));
+      setEditingTutorId(null); setEditTutorName("");
+      flash("Tutor name updated");
+    } catch (err) { flash(err.response?.data?.error || "Failed to update tutor name", "error"); }
+  };
+  const handleTutorRename = busy("Updating name…", SAVING, handleTutorRename_);
 
   const handleDeleteTutor = async (id) => {
     if (!window.confirm("Delete this tutor?")) return;
@@ -1001,7 +1017,7 @@ export default function AdminPanel() {
     { tabId: "tutors",     anchorId: "sf-add-tutor",       label: "Add Tutor",               section: "Tutors",       keywords: "add create new tutor hod principal role" },
     { tabId: "tutors",     anchorId: "sf-bulk-upload",     label: "Bulk Upload Tutors (CSV)", section: "Tutors",      keywords: "csv bulk upload import tutors" },
     { tabId: "tutors",     anchorId: "sf-assign-tutor",    label: "Assign Batch/Branch/Role", section: "Tutors",      keywords: "assign tutor batch branch role hod principal" },
-    { tabId: "tutors",     anchorId: "sf-all-tutors",      label: "All Tutors",              section: "Tutors",       keywords: "table list tutors delete copy email" },
+    { tabId: "tutors",     anchorId: "sf-all-tutors",      label: "All Tutors",              section: "Tutors",       keywords: "table list tutors delete copy email edit rename name" },
     { tabId: "batches",    anchorId: "sf-add-batch",       label: "Add New Batch",           section: "Batches",      keywords: "add create new batch" },
     { tabId: "batches",    anchorId: "sf-all-batches",     label: "All Batches",             section: "Batches",      keywords: "table list batches delete" },
     { tabId: "branches",   anchorId: "sf-add-branch",      label: "Add New Branch",          section: "Branches",     keywords: "add create new branch department" },
@@ -1639,7 +1655,22 @@ export default function AdminPanel() {
                       {tutors.map(t => (
                         <tr key={t._id}>
                           <td><AvatarThumb src={t.profilePhoto} name={t.name} onClick={() => setViewerPhoto({ src: t.profilePhoto, name: t.name })}/></td>
-                          <td style={{ fontWeight: 600 }}>{t.name}</td>
+                          <td style={{ fontWeight: 600 }}>
+                            {editingTutorId === t._id ? (
+                              <input
+                                className="ap-input"
+                                value={editTutorName}
+                                autoFocus
+                                maxLength={100}
+                                style={{ minWidth: 160 }}
+                                onChange={e => setEditTutorName(e.target.value)}
+                                onKeyDown={e => {
+                                  if (e.key === "Enter") handleTutorRename(t._id);
+                                  if (e.key === "Escape") { setEditingTutorId(null); setEditTutorName(""); }
+                                }}
+                              />
+                            ) : t.name}
+                          </td>
                           <td style={{ color: "var(--ap-muted)" }}>{t.email}</td>
                           <td>
                             {t.role === "principal" ? <span className="ap-badge assigned" style={{ background: "#fdf2f8", color: "#be185d" }}>Principal</span>
@@ -1650,6 +1681,14 @@ export default function AdminPanel() {
                           <td>{t.branch?.name ? <span className="ap-badge assigned">{t.branch.name}</span> : <span className="ap-badge none">—</span>}</td>
                           <td>
                             <div className="ap-table-actions">
+                              {editingTutorId === t._id ? (
+                                <>
+                                  <button onClick={() => handleTutorRename(t._id)} className="btn-primary ap-btn sm">Save</button>
+                                  <button onClick={() => { setEditingTutorId(null); setEditTutorName(""); }} className="btn ap-btn sm">Cancel</button>
+                                </>
+                              ) : (
+                                <button onClick={() => { setEditingTutorId(t._id); setEditTutorName(t.name); }} className="btn ap-btn sm"><Edit2 size={13}/> Edit Name</button>
+                              )}
                               <button onClick={() => navigator.clipboard.writeText(t.email)} className="btn ap-btn sm">Copy Email</button>
                               <button onClick={() => handleDeleteTutor(t._id)} className="btn ap-btn sm danger"><Trash2 size={13}/> Delete</button>
                             </div>

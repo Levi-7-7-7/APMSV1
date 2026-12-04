@@ -97,6 +97,47 @@ router.delete("/tutors/:id", adminAuth, async (req, res) => {
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
+// Rename an already-added tutor-side account (tutor / hod / principal).
+// Only the display name changes — email, password, role, batch and branch
+// are untouched.
+router.patch("/tutors/:id/name", adminAuth, async (req, res) => {
+  try {
+    const name = typeof req.body.name === "string" ? req.body.name.trim().replace(/\s+/g, " ") : "";
+    if (!name) return res.status(400).json({ error: "Name is required" });
+    if (name.length > 100) return res.status(400).json({ error: "Name must be 100 characters or fewer" });
+
+    const existing = await Tutor.findById(req.params.id).select("name email");
+    if (!existing) return res.status(404).json({ error: "Tutor not found" });
+
+    const oldName = existing.name;
+    if (oldName === name) {
+      const same = await Tutor.findById(req.params.id)
+        .select("name email createdAt batch branch role profilePhoto")
+        .populate("batch", "name").populate("branch", "name");
+      return res.json({ success: true, tutor: same });
+    }
+
+    const tutor = await Tutor.findByIdAndUpdate(req.params.id, { name }, { new: true })
+      .select("name email createdAt batch branch role profilePhoto")
+      .populate("batch", "name").populate("branch", "name");
+
+    logActivity({
+      req,
+      actorType: 'admin',
+      actorId: req.admin?.id,
+      actorEmail: req.admin?.email,
+      action: 'tutor_renamed',
+      description: `Admin renamed tutor "${oldName}" to "${name}" (${existing.email})`,
+      targetType: 'Tutor',
+      targetId: req.params.id,
+      targetName: name,
+      meta: { oldName, newName: name },
+    });
+
+    res.json({ success: true, tutor });
+  } catch (err) { res.status(400).json({ error: err.message }); }
+});
+
 // Assign role and/or batch and/or branch to a tutor-side account.
 // Validates the RESULTING combination (existing values merged with this
 // update) against the rules in utils/tutorRoleRules.js before saving, so a
