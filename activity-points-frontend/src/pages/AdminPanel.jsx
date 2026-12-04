@@ -328,6 +328,10 @@ export default function AdminPanel() {
   const [students, setStudents]     = useState([]);
 
   const [studentForm, setStudentForm] = useState({ name: "", registerNumber: "", email: "", isLateralEntry: false, batchId: "", branchId: "" });
+  const [studentView, setStudentView] = useState("search"); // "search" | "add" | "delete"
+  const [deleteQuery, setDeleteQuery] = useState("");
+  const [deleteResults, setDeleteResults] = useState([]);
+  const [deleteSearched, setDeleteSearched] = useState(false);
   const [studentSearch, setStudentSearch] = useState("");
   const [studentsEverLoaded, setStudentsEverLoaded] = useState(false);
   const [studentBatchFilter, setStudentBatchFilter]   = useState("");
@@ -702,6 +706,20 @@ export default function AdminPanel() {
     });
   };
 
+  // Delete tab: find a student to remove
+  const handleDeleteSearch = async (e) => {
+    e.preventDefault();
+    try {
+      const res = await adminAxios.get("/admin/students", { params: { search: deleteQuery.trim() } });
+      setDeleteResults(res.data.students || []);
+      setDeleteSearched(true);
+    } catch { flash("Failed to search students", "error"); }
+  };
+  const handleDeleteStudentFromTab = async (id) => {
+    await handleDeleteStudent(id);
+    setDeleteResults(p => p.filter(s => s._id !== id));
+  };
+
   // A batch name is expected to look like "2022-2026" — treat it as passed
   // out once its end year is this year or earlier.
   const isBatchPassedOut = (batchName) => {
@@ -992,7 +1010,7 @@ export default function AdminPanel() {
   };
 
   const tabs = [
-    { id: "students",   label: "Students",     desc: "Add, search, and manage student accounts",   icon: <UserPlus size={15}/>,   bigIcon: <UserPlus size={26}/>,   cls: "blue"   },
+    { id: "students",   label: "Students",     desc: "Search, add, or delete student accounts",   icon: <UserPlus size={15}/>,   bigIcon: <UserPlus size={26}/>,   cls: "blue"   },
     { id: "tutors",     label: "Tutors",       desc: "Add tutors, assign batches, upload CSV",      icon: <Users size={15}/>,      bigIcon: <Users size={26}/>,      cls: "teal"   },
     { id: "batches",    label: "Batches",      desc: "Manage academic batches",                     icon: <Layers size={15}/>,     bigIcon: <Layers size={26}/>,     cls: "green"  },
     { id: "branches",   label: "Branches",     desc: "Manage department branches",                  icon: <GitBranch size={15}/>,  bigIcon: <GitBranch size={26}/>,  cls: "orange" },
@@ -1010,10 +1028,10 @@ export default function AdminPanel() {
   // DOM id of that feature's card (see the id="..." attributes below);
   // openSection() switches tabs, then we scroll that card into view.
   const searchIndex = [
-    { tabId: "students",   anchorId: "sf-add-student",     label: "Add Student",             section: "Students",     keywords: "add create new student register enroll" },
-    { tabId: "students",   anchorId: "sf-search-filter",   label: "Search & Filter Students", section: "Students",     keywords: "search filter find student name register number email batch branch" },
-    { tabId: "students",   anchorId: "sf-batch-delete",    label: "Batch Delete Students",   section: "Students",     keywords: "delete remove batch passed out bulk" },
-    { tabId: "students",   anchorId: "sf-students-table",  label: "Students List",           section: "Students",     keywords: "table list move student delete" },
+    { tabId: "students",   subTab: "add",    anchorId: "sf-add-student",     label: "Add Student",             section: "Students",     keywords: "add create new student register enroll" },
+    { tabId: "students",   subTab: "search", anchorId: "sf-search-filter",   label: "Search Student",          section: "Students",     keywords: "search filter find student name register number email batch branch move" },
+    { tabId: "students",   subTab: "delete", anchorId: "sf-delete-student",  label: "Delete Student",          section: "Students",     keywords: "delete remove student" },
+    { tabId: "students",   subTab: "delete", anchorId: "sf-batch-delete",    label: "Delete Entire Batch",     section: "Students",     keywords: "delete remove batch passed out bulk" },
     { tabId: "tutors",     anchorId: "sf-add-tutor",       label: "Add Tutor",               section: "Tutors",       keywords: "add create new tutor hod principal role" },
     { tabId: "tutors",     anchorId: "sf-bulk-upload",     label: "Bulk Upload Tutors (CSV)", section: "Tutors",      keywords: "csv bulk upload import tutors" },
     { tabId: "tutors",     anchorId: "sf-assign-tutor",    label: "Assign Batch/Branch/Role", section: "Tutors",      keywords: "assign tutor batch branch role hod principal" },
@@ -1050,6 +1068,7 @@ export default function AdminPanel() {
   // scroll that feature's card into view once the section has rendered.
   const goToFeature = (feature) => {
     setDashboardSearch("");
+    if (feature.subTab) setStudentView(feature.subTab);
     openSection(feature.tabId).then(() => {
       setTimeout(() => {
         document.getElementById(feature.anchorId)?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -1287,237 +1306,289 @@ export default function AdminPanel() {
 
         {/* ══════════════ STUDENTS ══════════════ */}
         {tab === "students" && (
-          <div>
-            <div className="ap-grid-2">
-              {/* Add student */}
+          <div className="sv-wrap">
+            {/* Three clear sub-tabs: Search · Add · Delete */}
+            <div className="sv-tabs" role="tablist" aria-label="Student actions">
+              <button role="tab" type="button" aria-selected={studentView === "search"} className={`sv-tab sv-blue${studentView === "search" ? " active" : ""}`} onClick={() => setStudentView("search")}>
+                <span className="sv-tab-icon"><Search size={18}/></span>
+                <span className="sv-tab-text"><strong>Search Student</strong><small>Find, move or re-sync</small></span>
+              </button>
+              <button role="tab" type="button" aria-selected={studentView === "add"} className={`sv-tab sv-green${studentView === "add" ? " active" : ""}`} onClick={() => setStudentView("add")}>
+                <span className="sv-tab-icon"><UserPlus size={18}/></span>
+                <span className="sv-tab-text"><strong>Add Student</strong><small>Create a new account</small></span>
+              </button>
+              <button role="tab" type="button" aria-selected={studentView === "delete"} className={`sv-tab sv-red${studentView === "delete" ? " active" : ""}`} onClick={() => setStudentView("delete")}>
+                <span className="sv-tab-icon"><Trash2 size={18}/></span>
+                <span className="sv-tab-text"><strong>Delete Student</strong><small>Remove one or a whole batch</small></span>
+              </button>
+            </div>
+
+            {/* ───── 1. SEARCH ───── */}
+            {studentView === "search" && (
+              <div>
+                <div className="ap-card" id="sf-search-filter">
+                  <div className="ap-card-header">
+                    <div className="ap-card-icon green"><Search size={16}/></div>
+                    <h3>Search for a student</h3>
+                  </div>
+                  <div className="ap-card-body">
+                    <form
+                      className="ap-form"
+                      onSubmit={e => { e.preventDefault(); runBusy("Searching students…", [{ until: 999, text: "Loading results" }], () => fetchStudents()); }}
+                    >
+                      <div className="sv-searchbar">
+                        <Search size={16}/>
+                        <input
+                          className="ap-input" placeholder="Type a name, register number or email…" value={studentSearch}
+                          onChange={e => setStudentSearch(e.target.value)}
+                        />
+                        <button type="submit" className="btn-primary ap-btn">Search</button>
+                      </div>
+                      <div className="ap-form-row">
+                        <div className="ap-field">
+                          <label>Batch (optional)</label>
+                          <select className="ap-select" value={studentBatchFilter} onChange={e => setStudentBatchFilter(e.target.value)}>
+                            <option value="">All batches</option>
+                            {batches.map(b => <option key={b._id} value={b._id}>{b.name}</option>)}
+                          </select>
+                        </div>
+                        <div className="ap-field">
+                          <label>Branch (optional)</label>
+                          <select className="ap-select" value={studentBranchFilter} onChange={e => setStudentBranchFilter(e.target.value)}>
+                            <option value="">All branches</option>
+                            {branches.map(br => <option key={br._id} value={br._id}>{br.name}</option>)}
+                          </select>
+                        </div>
+                      </div>
+                      {(studentSearch || studentBatchFilter || studentBranchFilter) && (
+                        <button
+                          type="button" className="btn ap-btn sm" style={{ alignSelf: "flex-start" }}
+                          onClick={() => { setStudentSearch(""); setStudentBatchFilter(""); setStudentBranchFilter(""); }}
+                        >
+                          <X size={13}/> Clear filters
+                        </button>
+                      )}
+                      <p className="sv-hint">Results load only when you press <strong>Search</strong>.</p>
+                    </form>
+                  </div>
+                </div>
+
+                {/* Move student modal — overlay so it's visible regardless of scroll position */}
+                {movingStudentId && (
+                  <div className="ap-modal-overlay" onClick={() => { if (!movingInProgress) setMovingStudentId(null); }}>
+                    <div className="ap-modal-panel" onClick={e => e.stopPropagation()} aria-busy={movingInProgress}>
+                      <h3><ArrowRightLeft size={16}/> Move {students.find(s => s._id === movingStudentId)?.name || "Student"}</h3>
+                      <p style={{ fontSize: "0.82rem", color: "var(--ap-muted)", margin: "0.25rem 0 1rem" }}>
+                        Choose a new batch and/or branch. Leave either as "No change" to keep it as-is.
+                      </p>
+                      <form onSubmit={handleMoveStudent} className="ap-form">
+                        <div className="ap-field">
+                          <label>Batch</label>
+                          <select className="ap-select" disabled={movingInProgress} value={moveBatchId} onChange={e => setMoveBatchId(e.target.value)}>
+                            <option value="">No change</option>
+                            {batches.map(b => <option key={b._id} value={b._id}>{b.name}</option>)}
+                          </select>
+                        </div>
+                        <div className="ap-field">
+                          <label>Branch</label>
+                          <select className="ap-select" disabled={movingInProgress} value={moveBranchId} onChange={e => setMoveBranchId(e.target.value)}>
+                            <option value="">No change</option>
+                            {branches.map(br => <option key={br._id} value={br._id}>{br.name}</option>)}
+                          </select>
+                        </div>
+                        <div className="ap-modal-actions">
+                          <button type="button" className="btn ap-btn" disabled={movingInProgress} onClick={() => setMovingStudentId(null)}>Cancel</button>
+                          <button className="btn-primary ap-btn" type="submit" disabled={movingInProgress}>
+                            {movingInProgress ? <><Loader2 size={15} className="icon-spin" /> Moving…</> : "Move Student"}
+                          </button>
+                        </div>
+                      </form>
+
+                      {movingInProgress && (
+                        <div className="ap-progress-cover" role="status" aria-live="polite">
+                          <Loader2 size={30} className="icon-spin ap-progress-icon" />
+                          <strong>Moving student…</strong>
+                          <span className="ap-progress-stage">
+                            {moveElapsed < 3 ? "Updating student record"
+                              : moveElapsed < 8 ? "Moving certificate files to the new folder"
+                              : "Still working — large uploads take a little longer"}
+                          </span>
+                          <div className="ap-progress-bar"><span /></div>
+                          <span className="ap-progress-note">Please keep this screen open · {moveElapsed}s</span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* Results */}
+                <div className="ap-card" id="sf-students-table">
+                  <div className="ap-card-header">
+                    <div className="ap-card-icon blue"><Users size={16}/></div>
+                    <h3>Results {studentsEverLoaded && <span style={{ color: "var(--ap-muted)", fontWeight: 400 }}>({students.length})</span>}</h3>
+                  </div>
+                  <div className="sv-results">
+                    {!studentsEverLoaded ? (
+                      <div className="ap-empty">Enter a name, register number or email — or pick a batch/branch — then press <strong>Search</strong>.</div>
+                    ) : students.length === 0 ? (
+                      <div className="ap-empty">No students found.</div>
+                    ) : students.map(s => (
+                      <div className="sv-student" key={s._id}>
+                        <AvatarThumb src={s.profilePhoto} name={s.name} onClick={() => setViewerPhoto({ src: s.profilePhoto, name: s.name })}/>
+                        <div className="sv-student-info">
+                          <div className="sv-student-name">{s.name}</div>
+                          <div className="sv-student-sub">{s.registerNumber} · {s.email}</div>
+                          <div className="sv-chips">
+                            {s.batch?.name && <span className="ap-badge assigned">{s.batch.name}</span>}
+                            {s.branch?.name && <span className="ap-badge assigned">{s.branch.name}</span>}
+                            {s.isLateralEntry && <span className="ap-badge none">Lateral</span>}
+                            <span className="sv-points">{s.totalPoints ?? 0} pts</span>
+                          </div>
+                        </div>
+                        <div className="sv-student-actions">
+                          <button onClick={() => startMoveStudent(s)} className="btn ap-btn sm"><ArrowRightLeft size={13}/> Move</button>
+                          <button onClick={() => handleResyncFiles(s._id)} className="btn ap-btn sm" title="Re-move this student's certificates into the folder for their current batch">Re-sync files</button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* ───── 2. ADD ───── */}
+            {studentView === "add" && (
               <div className="ap-card" id="sf-add-student">
                 <div className="ap-card-header">
-                  <div className="ap-card-icon blue"><UserPlus size={16}/></div>
-                  <h3>Add Student</h3>
+                  <div className="ap-card-icon green"><UserPlus size={16}/></div>
+                  <h3>Add a new student</h3>
                 </div>
                 <div className="ap-card-body">
+                  <p className="sv-hint" style={{ marginTop: 0 }}>A login is created automatically and a welcome email with the default password is sent to the student.</p>
                   <form onSubmit={handleAddStudent} className="ap-form">
                     <div className="ap-field"><label>Full Name</label><input placeholder="e.g. Arjun Menon" value={studentForm.name} className="ap-input" required onChange={e => setStudentForm({ ...studentForm, name: e.target.value })}/></div>
-                    <div className="ap-field"><label>Register Number</label><input placeholder="e.g. 2301131001" value={studentForm.registerNumber} className="ap-input" required onChange={e => setStudentForm({ ...studentForm, registerNumber: e.target.value })}/></div>
-                    <div className="ap-field"><label>Email</label><input type="email" placeholder="student@example.com" value={studentForm.email} className="ap-input" required onChange={e => setStudentForm({ ...studentForm, email: e.target.value })}/></div>
-                    <div className="ap-field">
-                      <label>Batch *</label>
-                      <select className="ap-select" value={studentForm.batchId} required onChange={e => setStudentForm({ ...studentForm, batchId: e.target.value })}>
-                        <option value="">Select batch</option>
-                        {batches.map(b => <option key={b._id} value={b._id}>{b.name}</option>)}
-                      </select>
+                    <div className="ap-form-row">
+                      <div className="ap-field"><label>Register Number</label><input placeholder="e.g. 2301131001" value={studentForm.registerNumber} className="ap-input" required onChange={e => setStudentForm({ ...studentForm, registerNumber: e.target.value })}/></div>
+                      <div className="ap-field"><label>Email</label><input type="email" placeholder="student@example.com" value={studentForm.email} className="ap-input" required onChange={e => setStudentForm({ ...studentForm, email: e.target.value })}/></div>
                     </div>
-                    <div className="ap-field">
-                      <label>Branch *</label>
-                      <select className="ap-select" value={studentForm.branchId} required onChange={e => setStudentForm({ ...studentForm, branchId: e.target.value })}>
-                        <option value="">Select branch</option>
-                        {branches.map(br => <option key={br._id} value={br._id}>{br.name}</option>)}
-                      </select>
+                    <div className="ap-form-row">
+                      <div className="ap-field">
+                        <label>Batch *</label>
+                        <select className="ap-select" value={studentForm.batchId} required onChange={e => setStudentForm({ ...studentForm, batchId: e.target.value })}>
+                          <option value="">Select batch</option>
+                          {batches.map(b => <option key={b._id} value={b._id}>{b.name}</option>)}
+                        </select>
+                      </div>
+                      <div className="ap-field">
+                        <label>Branch *</label>
+                        <select className="ap-select" value={studentForm.branchId} required onChange={e => setStudentForm({ ...studentForm, branchId: e.target.value })}>
+                          <option value="">Select branch</option>
+                          {branches.map(br => <option key={br._id} value={br._id}>{br.name}</option>)}
+                        </select>
+                      </div>
                     </div>
-                    <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontSize: "0.85rem", color: "var(--ap-muted)" }}>
+                    <label className="sv-check">
                       <input type="checkbox" checked={studentForm.isLateralEntry} onChange={e => setStudentForm({ ...studentForm, isLateralEntry: e.target.checked })}/>
                       Lateral Entry student (40 pts required instead of 60)
                     </label>
                     <button className="btn-primary ap-btn" type="submit"><UserPlus size={15}/> Add Student</button>
                   </form>
                   {createdStudentPassword && (
-                    <p style={{ marginTop: "0.75rem", fontSize: "0.85rem", color: studentWelcomeEmailSent ? "var(--ap-muted)" : "#b91c1c" }}>
+                    <div className={`sv-notice ${studentWelcomeEmailSent ? "ok" : "warn"}`}>
                       {studentWelcomeEmailSent
-                        ? "✓ Welcome email sent successfully to the student with their login details."
-                        : <>Welcome email could not be sent. Temporary password: <strong style={{ color: "var(--ap-text)" }}>{createdStudentPassword}</strong></>}
-                    </p>
-                  )}
-                </div>
-              </div>
-
-              {/* Search / filter */}
-              <div className="ap-card" id="sf-search-filter">
-                <div className="ap-card-header">
-                  <div className="ap-card-icon green"><Search size={16}/></div>
-                  <h3>Search &amp; Filter</h3>
-                </div>
-                <div className="ap-card-body">
-                  <form
-                    className="ap-form"
-                    onSubmit={e => { e.preventDefault(); runBusy("Searching students…", [{ until: 999, text: "Loading results" }], () => fetchStudents()); }}
-                  >
-                    <div className="ap-field">
-                      <label>Search (name / register number / email)</label>
-                      <input
-                        className="ap-input" placeholder="Start typing, then hit Search…" value={studentSearch}
-                        onChange={e => setStudentSearch(e.target.value)}
-                      />
-                    </div>
-                    <div className="ap-field">
-                      <label>Batch</label>
-                      <select className="ap-select" value={studentBatchFilter} onChange={e => setStudentBatchFilter(e.target.value)}>
-                        <option value="">All batches</option>
-                        {batches.map(b => <option key={b._id} value={b._id}>{b.name}</option>)}
-                      </select>
-                    </div>
-                    <div className="ap-field">
-                      <label>Branch</label>
-                      <select className="ap-select" value={studentBranchFilter} onChange={e => setStudentBranchFilter(e.target.value)}>
-                        <option value="">All branches</option>
-                        {branches.map(br => <option key={br._id} value={br._id}>{br.name}</option>)}
-                      </select>
-                    </div>
-                    <div className="ap-form-row">
-                      <button type="submit" className="btn-primary ap-btn"><Search size={14}/> Search</button>
-                      {(studentSearch || studentBatchFilter || studentBranchFilter) && (
-                        <button
-                          type="button" className="btn ap-btn"
-                          onClick={() => { setStudentSearch(""); setStudentBatchFilter(""); setStudentBranchFilter(""); }}
-                        >
-                          Clear filters
-                        </button>
-                      )}
-                    </div>
-                    <p style={{ fontSize: "0.78rem", color: "var(--ap-muted)", margin: "-0.35rem 0 0" }}>
-                      Filters only take effect when you hit <strong>Search</strong> — clearing them just resets the fields, it won't reload the list on its own.
-                    </p>
-                  </form>
-                </div>
-              </div>
-            </div>
-
-            {/* Batch delete — clear out an entire passed-out batch (optionally scoped to one branch) */}
-            <div className="ap-card" id="sf-batch-delete" style={{ marginTop: "1rem", borderColor: "#fecaca" }}>
-              <div className="ap-card-header">
-                <div className="ap-card-icon" style={{ background: "#fef2f2", color: "#dc2626" }}><Trash2 size={16}/></div>
-                <h3>Batch Delete Students</h3>
-              </div>
-              <div className="ap-card-body">
-                <p style={{ fontSize: "0.82rem", color: "var(--ap-muted)", margin: "0 0 1rem" }}>
-                  Remove every student in a batch at once — meant for batches that have already passed out.
-                  This deletes their accounts, certificates, profile photos, and the batch's certificate
-                  folder(s) on the file server. Optionally scope it to one branch (e.g. "2022-2026 — Computer Science").
-                </p>
-                <div className="ap-form-row">
-                  <div className="ap-field">
-                    <label>Batch *</label>
-                    <select className="ap-select" value={batchDeleteBatchId} onChange={e => setBatchDeleteBatchId(e.target.value)}>
-                      <option value="">Select batch</option>
-                      {batches.map(b => (
-                        <option key={b._id} value={b._id}>
-                          {b.name}{isBatchPassedOut(b.name) ? " — passed out" : ""}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="ap-field">
-                    <label>Branch</label>
-                    <select className="ap-select" value={batchDeleteBranchId} onChange={e => setBatchDeleteBranchId(e.target.value)}>
-                      <option value="">All branches</option>
-                      {branches.map(br => <option key={br._id} value={br._id}>{br.name}</option>)}
-                    </select>
-                  </div>
-                  <button
-                    type="button" className="btn ap-btn sm danger"
-                    disabled={!batchDeleteBatchId || batchDeleting || batchDeletePreviewCount === 0}
-                    onClick={handleBatchDeleteStudents}
-                  >
-                    <Trash2 size={13}/> {batchDeleting ? "Deleting…" : "Delete Batch"}
-                  </button>
-                </div>
-                {batchDeleteBatchId && (
-                  <p style={{ fontSize: "0.8rem", color: "var(--ap-muted)", marginTop: "0.5rem" }}>
-                    {batchDeletePreviewCount === null ? "Checking matching students…" :
-                      batchDeletePreviewCount === 0 ? "No students match this selection." :
-                      `${batchDeletePreviewCount} student(s) will be permanently deleted.`}
-                  </p>
-                )}
-              </div>
-            </div>
-
-            {/* Move student modal — overlay so it's visible regardless of scroll position */}
-            {movingStudentId && (
-              <div className="ap-modal-overlay" onClick={() => { if (!movingInProgress) setMovingStudentId(null); }}>
-                <div className="ap-modal-panel" onClick={e => e.stopPropagation()} aria-busy={movingInProgress}>
-                  <h3><ArrowRightLeft size={16}/> Move {students.find(s => s._id === movingStudentId)?.name || "Student"}</h3>
-                  <p style={{ fontSize: "0.82rem", color: "var(--ap-muted)", margin: "0.25rem 0 1rem" }}>
-                    Choose a new batch and/or branch. Leave either as "No change" to keep it as-is.
-                  </p>
-                  <form onSubmit={handleMoveStudent} className="ap-form">
-                    <div className="ap-field">
-                      <label>Batch</label>
-                      <select className="ap-select" disabled={movingInProgress} value={moveBatchId} onChange={e => setMoveBatchId(e.target.value)}>
-                        <option value="">No change</option>
-                        {batches.map(b => <option key={b._id} value={b._id}>{b.name}</option>)}
-                      </select>
-                    </div>
-                    <div className="ap-field">
-                      <label>Branch</label>
-                      <select className="ap-select" disabled={movingInProgress} value={moveBranchId} onChange={e => setMoveBranchId(e.target.value)}>
-                        <option value="">No change</option>
-                        {branches.map(br => <option key={br._id} value={br._id}>{br.name}</option>)}
-                      </select>
-                    </div>
-                    <div className="ap-modal-actions">
-                      <button type="button" className="btn ap-btn" disabled={movingInProgress} onClick={() => setMovingStudentId(null)}>Cancel</button>
-                      <button className="btn-primary ap-btn" type="submit" disabled={movingInProgress}>
-                        {movingInProgress ? <><Loader2 size={15} className="icon-spin" /> Moving…</> : "Move Student"}
-                      </button>
-                    </div>
-                  </form>
-
-                  {movingInProgress && (
-                    <div className="ap-progress-cover" role="status" aria-live="polite">
-                      <Loader2 size={30} className="icon-spin ap-progress-icon" />
-                      <strong>Moving student…</strong>
-                      <span className="ap-progress-stage">
-                        {moveElapsed < 3 ? "Updating student record"
-                          : moveElapsed < 8 ? "Moving certificate files to the new folder"
-                          : "Still working — large uploads take a little longer"}
-                      </span>
-                      <div className="ap-progress-bar"><span /></div>
-                      <span className="ap-progress-note">Please keep this screen open · {moveElapsed}s</span>
+                        ? "✓ Student added. Welcome email sent with their login details."
+                        : <>Student added, but the welcome email could not be sent. Temporary password: <strong>{createdStudentPassword}</strong></>}
                     </div>
                   )}
                 </div>
               </div>
             )}
 
-            {/* Student table */}
-            <div className="ap-card" id="sf-students-table">
-              <div className="ap-card-header">
-                <div className="ap-card-icon blue"><UserPlus size={16}/></div>
-                <h3>Students {studentsEverLoaded && <span style={{ color: "var(--ap-muted)", fontWeight: 400 }}>({students.length})</span>}</h3>
-              </div>
-
-              <div className="ap-table-wrap">
-                {!studentsEverLoaded ? (
-                  <div className="ap-empty">Enter a name/register number/email and/or pick a batch/branch above, then hit <strong>Search</strong> to load students.</div>
-                ) : students.length === 0 ? <div className="ap-empty">No students found.</div> : (
-                  <table className="ap-table">
-                    <thead><tr>
-                      <th>Photo</th><th>Name</th><th>Register No.</th><th>Email</th><th>Batch</th><th>Branch</th><th>Lateral Entry</th><th>Points</th><th>Actions</th>
-                    </tr></thead>
-                    <tbody>
-                      {students.map(s => (
-                        <tr key={s._id}>
-                          <td><AvatarThumb src={s.profilePhoto} name={s.name} onClick={() => setViewerPhoto({ src: s.profilePhoto, name: s.name })}/></td>
-                          <td style={{ fontWeight: 600 }}>{s.name}</td>
-                          <td style={{ color: "var(--ap-muted)" }}>{s.registerNumber}</td>
-                          <td style={{ color: "var(--ap-muted)" }}>{s.email}</td>
-                          <td>{s.batch?.name  ? <span className="ap-badge assigned">{s.batch.name}</span>  : <span className="ap-badge none">—</span>}</td>
-                          <td>{s.branch?.name ? <span className="ap-badge assigned">{s.branch.name}</span> : <span className="ap-badge none">—</span>}</td>
-                          <td>{s.isLateralEntry ? <span className="ap-badge assigned">Yes</span> : <span className="ap-badge none">No</span>}</td>
-                          <td>{s.totalPoints ?? 0}</td>
-                          <td>
-                            <div className="ap-table-actions">
-                              <button onClick={() => startMoveStudent(s)} className="btn ap-btn sm"><ArrowRightLeft size={13}/> Move</button>
-                              <button onClick={() => handleResyncFiles(s._id)} className="btn ap-btn sm" title="Re-move this student's certificates into the folder for their current batch">Re-sync files</button>
-                              <button onClick={() => handleDeleteStudent(s._id)} className="btn ap-btn sm danger"><Trash2 size={13}/> Delete</button>
+            {/* ───── 3. DELETE ───── */}
+            {studentView === "delete" && (
+              <div>
+                <div className="ap-card" id="sf-delete-student" style={{ borderColor: "#fecaca" }}>
+                  <div className="ap-card-header">
+                    <div className="ap-card-icon" style={{ background: "#fef2f2", color: "#dc2626" }}><Trash2 size={16}/></div>
+                    <h3>Delete a single student</h3>
+                  </div>
+                  <div className="ap-card-body">
+                    <p className="sv-hint" style={{ marginTop: 0 }}>Search for the student, then delete them. Their certificates and profile photo are permanently removed too.</p>
+                    <form className="ap-form" onSubmit={handleDeleteSearch}>
+                      <div className="sv-searchbar">
+                        <Search size={16}/>
+                        <input className="ap-input" placeholder="Name, register number or email…" value={deleteQuery} onChange={e => setDeleteQuery(e.target.value)} required/>
+                        <button type="submit" className="btn ap-btn">Find</button>
+                      </div>
+                    </form>
+                    {deleteSearched && (
+                      <div className="sv-results" style={{ marginTop: "0.75rem" }}>
+                        {deleteResults.length === 0 ? <div className="ap-empty">No matching students.</div> : deleteResults.map(s => (
+                          <div className="sv-student" key={s._id}>
+                            <AvatarThumb src={s.profilePhoto} name={s.name} onClick={() => setViewerPhoto({ src: s.profilePhoto, name: s.name })}/>
+                            <div className="sv-student-info">
+                              <div className="sv-student-name">{s.name}</div>
+                              <div className="sv-student-sub">{s.registerNumber} · {s.batch?.name || "—"} · {s.branch?.name || "—"}</div>
                             </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                )}
+                            <div className="sv-student-actions">
+                              <button onClick={() => handleDeleteStudentFromTab(s._id)} className="btn ap-btn sm danger"><Trash2 size={13}/> Delete</button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Batch delete — clear out an entire passed-out batch (optionally scoped to one branch) */}
+                <div className="ap-card" id="sf-batch-delete" style={{ marginTop: "1rem", borderColor: "#fecaca" }}>
+                  <div className="ap-card-header">
+                    <div className="ap-card-icon" style={{ background: "#fef2f2", color: "#dc2626" }}><Layers size={16}/></div>
+                    <h3>Delete an entire batch</h3>
+                  </div>
+                  <div className="ap-card-body">
+                    <p className="sv-hint" style={{ marginTop: 0 }}>
+                      Removes every student in a batch at once — meant for batches that have passed out. This deletes accounts,
+                      certificates, profile photos and the batch's certificate folder(s). Optionally limit it to one branch.
+                    </p>
+                    <div className="ap-form-row">
+                      <div className="ap-field">
+                        <label>Batch *</label>
+                        <select className="ap-select" value={batchDeleteBatchId} onChange={e => setBatchDeleteBatchId(e.target.value)}>
+                          <option value="">Select batch</option>
+                          {batches.map(b => (
+                            <option key={b._id} value={b._id}>
+                              {b.name}{isBatchPassedOut(b.name) ? " — passed out" : ""}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="ap-field">
+                        <label>Branch</label>
+                        <select className="ap-select" value={batchDeleteBranchId} onChange={e => setBatchDeleteBranchId(e.target.value)}>
+                          <option value="">All branches</option>
+                          {branches.map(br => <option key={br._id} value={br._id}>{br.name}</option>)}
+                        </select>
+                      </div>
+                      <button
+                        type="button" className="btn ap-btn sm danger"
+                        disabled={!batchDeleteBatchId || batchDeleting || batchDeletePreviewCount === 0}
+                        onClick={handleBatchDeleteStudents}
+                      >
+                        <Trash2 size={13}/> {batchDeleting ? "Deleting…" : "Delete Batch"}
+                      </button>
+                    </div>
+                    {batchDeleteBatchId && (
+                      <p className="sv-hint">
+                        {batchDeletePreviewCount === null ? "Checking matching students…" :
+                          batchDeletePreviewCount === 0 ? "No students match this selection." :
+                          `${batchDeletePreviewCount} student(s) will be permanently deleted.`}
+                      </p>
+                    )}
+                  </div>
+                </div>
               </div>
-            </div>
+            )}
           </div>
         )}
 
