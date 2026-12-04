@@ -22,6 +22,7 @@ import { clearAllOfflineCaches } from "../utils/pageDataCache";
 import { noImgCallout } from "../utils/noImgCallout";
 import ConfirmDialog from "../components/ConfirmDialog";
 import "../css/AdminPanel.css";
+import SafeImg from '../components/SafeImg';
 
 // Small circular avatar used throughout the panel (admin/tutor/student
 // tables + the top bar) — shows the photo if there is one, otherwise
@@ -39,7 +40,7 @@ function getInitials(nameOrEmail) {
 function AvatarThumb({ src, name, onClick }) {
   return (
     <button type="button" className="ap-avatar-thumb" onClick={onClick} aria-label={`View ${name || "profile"} photo`}>
-      {src ? <img src={src} alt={name || "Profile"} className="no-img-callout" {...noImgCallout}/> : <span>{getInitials(name)}</span>}
+      <SafeImg src={src} alt={name || "Profile"} className="no-img-callout" {...noImgCallout} fallback={<span>{getInitials(name)}</span>}/>
     </button>
   );
 }
@@ -1093,7 +1094,7 @@ export default function AdminPanel() {
               aria-label={adminPhoto ? "View profile photo" : "Add profile photo"}
               type="button"
             >
-              {adminPhoto ? <img src={adminPhoto} alt={adminEmail} className="no-img-callout" {...noImgCallout}/> : <span>{adminInitials}</span>}
+              <SafeImg src={adminPhoto} alt={adminEmail} className="no-img-callout" {...noImgCallout} fallback={<span>{adminInitials}</span>}/>
             </button>
             </ProfileCompletionRing>
           </div>

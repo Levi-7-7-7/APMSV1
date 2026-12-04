@@ -7,6 +7,7 @@ import { Loader2, Award, Info, ArrowLeft, Eye, CheckCircle, XCircle, Trash2, X }
 import CertModal from '../components/CertModal';
 import '../css/StudentDetails.css';
 import { calcCappedPoints, passThreshold } from '../utils/calcPoints';
+import SafeImg from '../components/SafeImg';
 
 const StudentDetails = () => {
   const { studentId } = useParams();
@@ -185,16 +186,13 @@ const StudentDetails = () => {
           {/* ── Profile card ── */}
           <header className="student-profile-card">
             <div className="profile-main">
-              {studentInfo?.profilePhoto ? (
-                <img
-                  src={studentInfo.profilePhoto}
-                  alt={studentName}
-                  className="avatar-photo avatar-photo-clickable"
-                  onClick={() => setAvatarExpanded(true)}
-                />
-              ) : (
-                <div className="avatar-circle">{studentName.charAt(0)}</div>
-              )}
+              <SafeImg
+                src={studentInfo?.profilePhoto}
+                alt={studentName}
+                className="avatar-photo avatar-photo-clickable"
+                onClick={() => setAvatarExpanded(true)}
+                fallback={<div className="avatar-circle">{studentName.charAt(0)}</div>}
+              />
               <div className="profile-info">
                 <h2>{studentName}</h2>
                 <p className="reg-no">{studentReg}</p>

@@ -22,6 +22,7 @@ import { goToTab, resetToLogin } from '../utils/appNavigation';
 import useBackClose from '../hooks/useBackClose';
 import ConfirmDialog from '../components/ConfirmDialog';
 import '../css/StudentDashboard.css';
+import SafeImg from '../components/SafeImg';
 
 // The three swipeable tabs, mounted directly (side by side, in a horizontal
 // track) instead of one-at-a-time through react-router's <Outlet/>. This is
@@ -339,11 +340,13 @@ const StudentLayout = () => {
           aria-label="View profile photo"
           type="button"
         >
-          {profilePhoto ? (
-            <img src={profilePhoto} alt={userName} className="no-img-callout" {...noImgCallout} />
-          ) : (
-            <span className="avatar-fallback">{avatarInitials}</span>
-          )}
+          <SafeImg
+            src={profilePhoto}
+            alt={userName}
+            className="no-img-callout"
+            {...noImgCallout}
+            fallback={<span className="avatar-fallback">{avatarInitials}</span>}
+          />
         </button>
         </ProfileCompletionRing>
 

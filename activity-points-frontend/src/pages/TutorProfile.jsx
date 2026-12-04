@@ -21,6 +21,7 @@ import ProfileCompletionHint from '../components/ProfileCompletionHint';
 import { getCached, setCached, isSessionCached } from '../utils/pageDataCache';
 import { noImgCallout } from '../utils/noImgCallout';
 import '../css/TutorProfile.css';
+import SafeImg from '../components/SafeImg';
 
 const CACHE_KEY = 'tutor-profile';
 
@@ -230,22 +231,21 @@ export default function TutorProfile() {
 
         <div className="tprofile-avatar-wrapper">
           <ProfileCompletionRing percent={completionPercent} size={112}>
-            {hasPhoto ? (
-              <img
-                src={localPhoto}
-                alt={tutorName}
-                className="tprofile-avatar-img tprofile-avatar-clickable no-img-callout"
-                onClick={() => setViewerImage(localPhoto)}
-                {...noImgCallout}
-              />
-            ) : (
-              <div
-                className="tprofile-avatar-fallback tprofile-avatar-clickable"
-                onClick={handlePhotoClick}
-              >
-                <span>{initials || 'T'}</span>
-              </div>
-            )}
+            <SafeImg
+              src={hasPhoto ? localPhoto : null}
+              alt={tutorName}
+              className="tprofile-avatar-img tprofile-avatar-clickable no-img-callout"
+              onClick={() => setViewerImage(localPhoto)}
+              {...noImgCallout}
+              fallback={
+                <div
+                  className="tprofile-avatar-fallback tprofile-avatar-clickable"
+                  onClick={handlePhotoClick}
+                >
+                  <span>{initials || 'T'}</span>
+                </div>
+              }
+            />
           </ProfileCompletionRing>
 
           <button

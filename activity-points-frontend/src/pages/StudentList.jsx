@@ -17,6 +17,7 @@ import logo from '../assets/mti-logo.png';
 import { passThreshold } from '../utils/calcPoints';
 import { exportStudentsPdf } from '../utils/tutorPdfExport';
 import { exportStudentsExcel } from '../utils/tutorExcelExport';
+import SafeImg from '../components/SafeImg';
 
 // ======================================================
 // Helpers
@@ -686,17 +687,16 @@ const StudentList = () => {
 
                   <td>
                     <div className="sl-avatar-cell">
-                      {s.profilePhoto ? (
-                        <img
-                          src={s.profilePhoto}
-                          alt={s.name}
-                          className="sl-avatar-img"
-                        />
-                      ) : (
-                        <span className="sl-avatar-fallback">
-                          {getInitials(s.name)}
-                        </span>
-                      )}
+                      <SafeImg
+                        src={s.profilePhoto}
+                        alt={s.name}
+                        className="sl-avatar-img"
+                        fallback={
+                          <span className="sl-avatar-fallback">
+                            {getInitials(s.name)}
+                          </span>
+                        }
+                      />
                     </div>
                   </td>
 

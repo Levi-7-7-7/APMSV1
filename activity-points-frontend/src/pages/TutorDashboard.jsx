@@ -23,6 +23,7 @@ import ConfirmDialog from '../components/ConfirmDialog';
 import useBackClose from '../hooks/useBackClose';
 import { goToTab, resetToLogin } from '../utils/appNavigation';
 import '../css/TutorDashboard.css';
+import SafeImg from '../components/SafeImg';
 
 // The four swipeable tabs, mounted directly (side by side, in a
 // horizontal track) instead of one-at-a-time through react-router's
@@ -361,11 +362,13 @@ const TutorDashboard = () => {
             aria-label="View profile photo"
             type="button"
           >
-            {tutorPhoto ? (
-              <img src={tutorPhoto} alt={tutorName} className="no-img-callout" {...noImgCallout} />
-            ) : (
-              <span>{avatarInitials}</span>
-            )}
+            <SafeImg
+              src={tutorPhoto}
+              alt={tutorName}
+              className="no-img-callout"
+              {...noImgCallout}
+              fallback={<span>{avatarInitials}</span>}
+            />
           </button>
         </ProfileCompletionRing>
 

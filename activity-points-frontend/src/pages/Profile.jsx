@@ -21,6 +21,7 @@ import { getCached, setCached, isSessionCached } from '../utils/pageDataCache';
 import useStudentTabContext from '../context/StudentTabContext';
 import { noImgCallout } from '../utils/noImgCallout';
 import '../css/Profile.css';
+import SafeImg from '../components/SafeImg';
 
 const CACHE_KEY = 'profile';
 
@@ -244,22 +245,21 @@ export default function Profile() {
 
         <div className="profile-avatar-wrapper">
           <ProfileCompletionRing percent={profileCompletion} size={112}>
-            {user?.profilePhoto ? (
-              <img
-                src={user.profilePhoto}
-                alt={userName}
-                className="profile-avatar-img profile-avatar-clickable no-img-callout"
-                onClick={() => setViewerImage(user.profilePhoto)}
-                {...noImgCallout}
-              />
-            ) : (
-              <div
-                className="profile-avatar-fallback profile-avatar-clickable"
-                onClick={handlePhotoClick}
-              >
-                <span>{initials || 'S'}</span>
-              </div>
-            )}
+            <SafeImg
+              src={user?.profilePhoto}
+              alt={userName}
+              className="profile-avatar-img profile-avatar-clickable no-img-callout"
+              onClick={() => setViewerImage(user.profilePhoto)}
+              {...noImgCallout}
+              fallback={
+                <div
+                  className="profile-avatar-fallback profile-avatar-clickable"
+                  onClick={handlePhotoClick}
+                >
+                  <span>{initials || 'S'}</span>
+                </div>
+              }
+            />
           </ProfileCompletionRing>
 
           <button
@@ -440,19 +440,18 @@ function InfoRow({ icon, label, value }) {
 function StaffRow({ person, onEnlarge, showBatch = false }) {
   return (
     <div className="profile-tutor-row">
-      {person.profilePhoto ? (
-        <img
-          src={person.profilePhoto}
-          alt={person.name}
-          className="profile-tutor-avatar-img profile-avatar-clickable no-img-callout"
-          onClick={() => onEnlarge(person.profilePhoto)}
-          {...noImgCallout}
-        />
-      ) : (
-        <div className="profile-tutor-avatar">
-          <span>{getInitials(person.name)}</span>
-        </div>
-      )}
+      <SafeImg
+        src={person.profilePhoto}
+        alt={person.name}
+        className="profile-tutor-avatar-img profile-avatar-clickable no-img-callout"
+        onClick={() => onEnlarge(person.profilePhoto)}
+        {...noImgCallout}
+        fallback={
+          <div className="profile-tutor-avatar">
+            <span>{getInitials(person.name)}</span>
+          </div>
+        }
+      />
 
       <div className="profile-tutor-info">
         <span className="profile-tutor-name">{person.name}</span>
