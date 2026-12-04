@@ -42,25 +42,72 @@ async function ensureFolder(folderPath) {
   }
 }
 
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+function errText(err) {
+  // ImageKit SDK errors are plain objects: { message, help, ... }
+  return err?.message || err?.help || (typeof err === 'string' ? err : JSON.stringify(err));
+}
+
 // Move one tracked file into targetFolder (if needed) and persist its URL.
-async function moveAndRefresh(doc, idField, urlField, targetFolder) {
+// Uses updateOne (not doc.save()) so a legacy document that fails schema
+// validation can never leave Mongo pointing at a stale URL after the file moved.
+async function moveAndRefresh(doc, idField, urlField, targetFolder, Model, ensure) {
   const fileId = doc[idField];
-  if (!fileId) return { skipped: true };
+  if (!fileId) throw new Error('no fileId stored in MongoDB');
 
   const before = await imagekit.getFileDetails(fileId);
-  if (!before?.filePath) throw new Error('file not found on ImageKit');
+  if (!before?.filePath) throw new Error('ImageKit returned no filePath for this fileId');
 
-  const parent = before.filePath.slice(0, before.filePath.lastIndexOf('/'));
-  if (parent !== targetFolder) {
-    await imagekit.moveFile({ sourceFilePath: before.filePath, destinationPath: targetFolder });
+  const from = before.filePath;
+  const parent = from.slice(0, from.lastIndexOf('/'));
+  let after = before;
+  const needsMove = parent !== targetFolder;
+
+  if (needsMove) {
+    await ensure();
+    await imagekit.moveFile({ sourceFilePath: from, destinationPath: targetFolder });
+    // Wait until ImageKit actually reports the new location (don't trust the call alone).
+    for (let i = 0; i < 6; i++) {
+      after = await imagekit.getFileDetails(fileId);
+      if (after?.filePath?.startsWith(targetFolder + '/')) break;
+      await sleep(500);
+    }
+    if (!after?.filePath?.startsWith(targetFolder + '/')) {
+      throw new Error(`moveFile returned but file is still at ${after?.filePath}`);
+    }
   }
 
-  const after = await imagekit.getFileDetails(fileId); // URL changes with the path
   if (after?.url && after.url !== doc[urlField]) {
-    doc[urlField] = after.url;
-    await doc.save();
+    await Model.updateOne({ _id: doc._id }, { $set: { [urlField]: after.url } });
   }
-  return { moved: parent !== targetFolder };
+  return { status: needsMove ? 'moved' : 'already', from, to: after.filePath };
+}
+
+// Files that sit in the student's old folder but are tracked by NO record in
+// MongoDB (e.g. uploaded by hand, or left over from older app versions).
+// They can only belong to this folder, so move them too. Anything owned by a
+// different record (e.g. another student with the same name) is left alone.
+async function sweepUntracked(folders, targetFolder, trackedIds, details, ensure) {
+  for (const folder of folders) {
+    let items = [];
+    try { items = await imagekit.listFiles({ path: folder, type: 'file', limit: 100 }); }
+    catch (err) { details.push({ label: `list ${folder}`, status: 'failed', error: errText(err) }); continue; }
+
+    for (const f of items) {
+      if (!f.fileId || trackedIds.has(f.fileId)) continue;
+      const owned = (await Certificate.exists({ fileId: f.fileId }))
+                 || (await Student.exists({ profilePhotoFileId: f.fileId }));
+      if (owned) continue; // belongs to someone else
+      try {
+        await ensure();
+        await imagekit.moveFile({ sourceFilePath: f.filePath, destinationPath: targetFolder });
+        details.push({ label: `untracked ${f.name}`, status: 'moved', from: f.filePath });
+      } catch (err) {
+        details.push({ label: `untracked ${f.name}`, status: 'failed', error: errText(err) });
+      }
+    }
+  }
 }
 
 // Delete the folder only if ImageKit says nothing is left in it.
@@ -71,7 +118,7 @@ async function removeIfEmpty(folderPath) {
       await imagekit.deleteFolder(folderPath);
     }
   } catch (err) {
-    console.error(`Could not clean up folder ${folderPath}:`, err.message);
+    console.error(`Could not clean up folder ${folderPath}:`, errText(err));
   }
 }
 
@@ -91,39 +138,50 @@ async function resyncStudentFiles(studentId, oldFolder = null) {
     if (!targetFolder) return { moved: false, warning: 'Student has no batch/branch/name to build a folder from' };
 
     const certificates = await Certificate.find({ student: studentId });
-    const items = certificates.map(c => ({ doc: c, idField: 'fileId', urlField: 'fileUrl', label: `certificate ${c._id}` }));
+    const items = certificates.map(c => ({ doc: c, Model: Certificate, idField: 'fileId', urlField: 'fileUrl', label: `certificate ${c._id}` }));
     if (student.profilePhotoFileId) {
-      items.push({ doc: student, idField: 'profilePhotoFileId', urlField: 'profilePhoto', label: 'profile photo' });
+      items.push({ doc: student, Model: Student, idField: 'profilePhotoFileId', urlField: 'profilePhoto', label: 'profile photo' });
     }
-    if (!items.length) return { moved: true, filesMoved: 0 };
 
-    await ensureFolder(targetFolder);
+    // Create the destination only when something actually needs to move into it.
+    let ensured = false;
+    const ensure = async () => { if (!ensured) { await ensureFolder(targetFolder); ensured = true; } };
 
-    // Sequential on purpose: student.save() for the photo must not race,
-    // and one failure must not hide the others.
-    const failed = [];
-    let filesMoved = 0;
+    // Sequential on purpose: one failure must not hide the others.
+    const details = [];
+    const sourceFolders = new Set();
+    if (oldFolder && oldFolder !== targetFolder) sourceFolders.add(oldFolder);
+    const trackedIds = new Set();
+
     for (const it of items) {
+      trackedIds.add(it.doc[it.idField]);
       try {
-        const r = await moveAndRefresh(it.doc, it.idField, it.urlField, targetFolder);
-        if (r.moved) filesMoved++;
+        const r = await moveAndRefresh(it.doc, it.idField, it.urlField, targetFolder, it.Model, ensure);
+        details.push({ label: it.label, ...r });
+        const parent = r.from.slice(0, r.from.lastIndexOf('/'));
+        if (parent !== targetFolder) sourceFolders.add(parent);
       } catch (err) {
-        console.error(`Failed to sync ${it.label} for student ${studentId}:`, err.message);
-        failed.push(it.label);
+        const error = errText(err);
+        console.error(`Failed to sync ${it.label} for student ${studentId}:`, error);
+        details.push({ label: it.label, status: 'failed', error });
       }
     }
 
-    if (oldFolder && oldFolder !== targetFolder) await removeIfEmpty(oldFolder);
+    await sweepUntracked([...sourceFolders], targetFolder, trackedIds, details, ensure);
+    for (const f of sourceFolders) await removeIfEmpty(f);
 
+    const failed = details.filter(d => d.status === 'failed');
+    const filesMoved = details.filter(d => d.status === 'moved').length;
     if (failed.length) {
       return {
         moved: false,
         filesMoved,
-        failed,
-        warning: `${failed.length} of ${items.length} file(s) could not be moved to the new folder. Their links still work; use "Re-sync files" to retry.`,
+        failed: failed.map(f => f.label),
+        details,
+        warning: `${failed.length} file(s) could not be moved (${failed[0].label}: ${failed[0].error}). Their links still work; use "Re-sync files" to retry.`,
       };
     }
-    return { moved: true, filesMoved };
+    return { moved: true, filesMoved, details };
   } catch (err) {
     console.error(`Failed to sync ImageKit files for student ${studentId}:`, err.message);
     return { moved: false, warning: 'Could not move certificate/profile files to match the update. Use "Re-sync files" to retry.' };
