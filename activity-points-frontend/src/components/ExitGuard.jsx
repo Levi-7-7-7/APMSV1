@@ -23,6 +23,11 @@ export default function ExitGuard() {
   const location = useLocation();
   const navType = useNavigationType();
   const navigate = useNavigate();
+  // useNavigate()'s identity changes on every route change, so timers and
+  // callbacks read it through a ref (otherwise the timer below got cleared
+  // by the very navigation that started it).
+  const navigateRef = useRef(navigate);
+  navigateRef.current = navigate;
 
   const [showHint, setShowHint] = useState(false);
   const handledKey = useRef(null);
@@ -45,9 +50,9 @@ export default function ExitGuard() {
     if (repush && lastRoot.current) {
       // Put the guard back above the base entry.
       navState.guardIdx = (typeof window.history.state?.idx === 'number' ? window.history.state.idx : 0) + 1;
-      navigate(lastRoot.current, { state: { exitGuard: true } });
+      navigateRef.current(lastRoot.current, { state: { exitGuard: true } });
     }
-  }, [navigate]);
+  }, []);
 
   // Lets goToTab() leave the waiting window before it switches tabs.
   useEffect(() => {
